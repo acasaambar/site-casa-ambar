@@ -58,7 +58,7 @@ export const GRADE = [
       modalidade: 'Pilates',
       dia,
       hora,
-      professor: 'Kalliny',
+      professor: hora < '12:00' ? 'Wesley' : 'Anne', // manhã com Wesley; tarde e noite com Anne
       capacidade: 4, // número de aparelhos de Pilates
     }))
   ),

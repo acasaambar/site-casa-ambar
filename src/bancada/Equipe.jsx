@@ -78,7 +78,7 @@ function EditarMembro({ m, aoFechar, aoSalvar }) {
         </fieldset>
         {f.papel === 'professora' && (
           <BlocoForm titulo="Nome na agenda" ajuda="Exatamente como aparece na grade de aulas ou em Catálogo → Profissionais. É assim que a pessoa vê só a própria agenda.">
-            <input aria-label="Nome na agenda" value={f.professorNome} onChange={(e) => setF({ ...f, professorNome: e.target.value })} placeholder="Ex.: Kalliny" />
+            <input aria-label="Nome na agenda" value={f.professorNome} onChange={(e) => setF({ ...f, professorNome: e.target.value })} placeholder="Ex.: Wesley" />
           </BlocoForm>
         )}
         {!novo && <Interruptor checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })}>Pode acessar a bancada</Interruptor>}

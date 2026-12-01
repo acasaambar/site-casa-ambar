@@ -31,7 +31,9 @@ function useRevelar() {
 const EQUIPE = [
   { nome: 'Ana Paula', funcao: 'Yoga', foto: 'ana-paula', forma: 'equilibrio', cor: 'var(--oliva)' },
   { nome: 'Hanna', funcao: 'Yoga', foto: 'hanna', forma: 'sutileza', cor: 'var(--oliva)' },
-  { nome: 'Kalliny', funcao: 'Pilates', foto: 'kalliny', forma: 'presenca', cor: 'var(--terracota)' },
+  // Wesley e Anne: sem foto ainda (aparece a inicial). Quando chegar, salvar em public/img/equipe/<nome>.jpg (600×800) e <nome>-360.jpg e preencher `foto`
+  { nome: 'Wesley', funcao: 'Pilates', foto: '', forma: 'presenca', cor: 'var(--terracota)' },
+  { nome: 'Anne', funcao: 'Pilates', foto: '', forma: 'equilibrio', cor: 'var(--terracota)' },
   { nome: 'Marylia', funcao: 'Estética', foto: 'marylia', forma: 'sutileza', cor: 'var(--caramelo-escuro)' },
   { nome: 'Cíntia', funcao: 'Fisioterapia dermatofuncional', foto: 'cintia', forma: 'presenca', cor: 'var(--caramelo-escuro)' },
   { nome: 'Bruno', funcao: 'Fisioterapia', foto: 'bruno', forma: 'sutileza', cor: 'var(--caramelo-escuro)' },
@@ -193,11 +195,11 @@ export default function Home() {
               </header>
               <div className="pilates-horas">
                 <div>
-                  <span className="rotulo">Manhã · com Kalliny</span>
+                  <span className="rotulo">Manhã · com Wesley</span>
                   <p>6h · 7h · 8h · 9h</p>
                 </div>
                 <div>
-                  <span className="rotulo">Tarde</span>
+                  <span className="rotulo">Tarde e noite · com Anne</span>
                   <p>16h · 17h · 18h · 19h</p>
                 </div>
               </div>
