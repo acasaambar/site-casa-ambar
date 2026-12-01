@@ -232,14 +232,12 @@ function baseDoAtendimento(a) {
     return pac && pac.sessoes ? dinheiro(pac.preco / pac.sessoes) : 0;
   }
   var pago = a.order_nsu ? lerAba('Pagamentos').filter(function (p) { return String(p.order_nsu) === String(a.order_nsu); })[0] : null;
-  if (!pago) return dinheiro(numero(a.valor));
-  // vale-presente posto no próprio item da comanda: já foi pago quando o vale foi vendido, não tem taxa
-  var semTaxa = Math.min(valeDoItemNaComanda(pago), numero(a.valor));
-  return dinheiro((numero(a.valor) - semTaxa) * fatorDoPagamento(pago) + semTaxa);
+  // parte paga com vale-presente: vale o líquido da venda do vale (fatorDoVale), dentro de fatorDoPagamento
+  return dinheiro(numero(a.valor) * (pago ? fatorDoPagamento(pago) : 1));
 }
 
 // parte de uma venda de comanda paga com vale-presente posto no campo "cupom ou vale" do item (o item fica R$ 0,00 na comanda).
-// Não entra no fator da comanda (que só vê o que foi recebido no fechamento); vale usado em "Receber" já está no fator.
+// Não está nos pagamentos da comanda (só o que foi recebido no fechamento); vale usado em "Receber" está lá.
 function valeDoItemNaComanda(pg) {
   if (!pg || !pg.comanda || !pg.vale || !(numero(pg.vale_usado) > 0)) return 0;
   var cm = lerAba('Comandas').filter(function (x) { return String(x.id) === String(pg.comanda); })[0];
@@ -248,43 +246,54 @@ function valeDoItemNaComanda(pg) {
   return noReceber ? 0 : numero(pg.vale_usado);
 }
 
-// Conserto (uma vez): até 01/12/2026, serviço pago na comanda com vale-presente no próprio item gravava o atendimento com R$ 0,00
-// e a comissão de quem atendeu não saía (o vale vendido não gera comissão: ela nasce quando o serviço é feito).
-// Refaz só o que ainda não foi pago (gravarComissao não mexe em comissão paga).
+// Conserto (uma vez por versão), ao abrir Comissões/Financeiro/Meus ganhos. Só refaz o que ainda não foi pago (gravarComissao não mexe em comissão paga).
+//  v1 (01/12/2026): serviço pago com vale no próprio item da comanda gravava o atendimento com R$ 0,00 e a comissão não saía.
+//  v2 (01/12/2026): a parte paga com vale passa a valer o líquido da venda do vale (vale vendido no cartão perde a taxa da maquininha).
+var REPARO_VALE_VERSAO = '2';
 function repararComissoesDeValeNaComanda() {
   var props = PropertiesService.getScriptProperties();
-  if (props.getProperty('REPARO_VALE_COMANDA') === '1') return 0;
+  if (props.getProperty('REPARO_VALE_COMANDA') === REPARO_VALE_VERSAO) return 0;
   var n = 0;
   try {
     var atends = {};
     lerAba('Atendimentos').forEach(function (a) { if (a.id && a.order_nsu) atends[String(a.order_nsu)] = a; });
-    var comandas = {};
-    lerAba('Comandas').forEach(function (c) { if (c.id) comandas[String(c.id)] = c; });
+    var comVale = {};
+    // atendimentos pagos (agenda ou comanda) com parte em vale-presente
     lerAba('Pagamentos').forEach(function (pg) {
-      if (pg.status !== 'pago' || !pg.comanda || pg.tipo_item !== 'servico' || !pg.vale || !(numero(pg.vale_usado) > 0)) return;
-      var cheio = dinheiro(numero(pg.valor) + numero(pg.vale_usado) + numero(pg.permuta));
+      if (pg.status !== 'pago' || !pg.vale || !(numero(pg.vale_usado) > 0)) return;
+      if (pg.comanda) comVale[String(pg.comanda)] = 1;
       var a = atends[String(pg.order_nsu)];
-      if (a) {
-        if (a.status !== 'atendido' || numero(a.valor) + 0.009 >= cheio) return;
+      if (!a || a.status !== 'atendido' || a.pagamento === 'pacote' || a.pagamento === 'cortesia') return;
+      var cheio = dinheiro(numero(pg.valor) + numero(pg.vale_usado) + numero(pg.permuta));
+      var valor = numero(a.valor);
+      if (pg.comanda && pg.tipo_item === 'servico' && valor + 0.009 < cheio) {
         atualizarLinha('Atendimentos', a._linha, { valor: cheio, atualizado_em: agoraTexto() });
-        comissaoDoAtendimento(Object.assign({}, a, { valor: cheio }), true);
-        n++;
-        return;
+        valor = cheio;
       }
-      // serviço feito na hora (sem horário na agenda): comissão "comanda" com o número do item
-      var cm = comandas[String(pg.comanda)];
-      if (!cm || cm.status !== 'fechada') return;
-      var itens = parseJson(cm.itens, []);
-      for (var i = 0; i < itens.length; i++) {
-        var it = itens[i] || {};
-        if (it.tipo !== 'servico' || String(it.id) !== String(pg.plano_id) || codigoLimpo(it.vale) !== codigoLimpo(pg.vale) || !it.profissional || it.atendimentoId) continue;
-        gravarComissao({ ref: cm.id + '-' + i, data: String(cm.fechada_em || '').slice(0, 10) || dataTexto(pg.criado_em), profissional: it.profissional, origem: 'comanda',
-          item: it.nome + ' · ' + cm.nome, base: dinheiro(numero(it.total) * fatorDaComanda(cm.id) + numero(pg.vale_usado)), pct: pctComissao(it.profissional, it.id) });
-        n++;
-        break;
-      }
+      comissaoDoAtendimento(Object.assign({}, a, { valor: valor }), true);
+      n++;
     });
-    props.setProperty('REPARO_VALE_COMANDA', '1');
+    // comandas que usaram vale (no item ou no Receber): serviço feito na hora e produto, pelo número do item
+    lerAba('Comandas').forEach(function (cm) {
+      if (!cm.id || cm.status !== 'fechada') return;
+      var pags = parseJson(cm.pagamentos, []);
+      if (!comVale[String(cm.id)] && !pags.some(function (x) { return x && x.metodo === 'Vale-presente'; })) return;
+      var fc = fatorDaComanda(cm.id);
+      var dia = String(cm.fechada_em || '').slice(0, 10);
+      parseJson(cm.itens, []).forEach(function (it, i) {
+        if (!it || it.pago || it.pacote || it.atendimentoId) return;
+        var valeItem = it.vale ? dinheiro(numero(it.valeUsado) * (Number(it.qtd) || 1)) : 0;
+        var base = dinheiro(numero(it.total) * fc + valeItem * fatorDoVale(it.vale));
+        if (it.tipo === 'servico' && it.profissional) {
+          gravarComissao({ ref: cm.id + '-' + i, data: dia, profissional: it.profissional, origem: 'comanda', item: it.nome + ' · ' + cm.nome, base: base, pct: pctComissao(it.profissional, it.id) });
+          n++;
+        } else if (it.tipo === 'produto' && it.profissional) {
+          var pr = profissionalPorNome(it.profissional);
+          if (pr && pr.comissaoProduto > 0) { gravarComissao({ ref: cm.id + '-' + i, data: dia, profissional: pr.nome, origem: 'produto', item: it.nome + ' · ' + cm.nome, base: base, pct: pr.comissaoProduto }); n++; }
+        }
+      });
+    });
+    props.setProperty('REPARO_VALE_COMANDA', REPARO_VALE_VERSAO);
   } catch (e) { Logger.log('reparo comissão vale: ' + e.message); }
   return n;
 }
@@ -886,13 +895,15 @@ function taxaPctDaParte(x) {
 function taxaDaParte(x) { return dinheiro(numero(x.valor) * taxaPctDaParte(x).pct / 100); }
 
 // ---- valor líquido (depois da taxa da maquininha) ----
-// Fator (0 a 1) do que sobra de uma venda: 1 − taxas ÷ total pago (vale-presente, permuta e cortesia não têm taxa, mas contam no total).
+// Fator (0 a 1) do que sobra de uma venda: 1 − taxas ÷ total pago (permuta e cortesia não têm taxa, mas contam no total).
+// Vale-presente: o dinheiro entrou quando o vale foi vendido; a parte paga com ele perde a mesma taxa daquela venda (fatorDoVale).
 function fatorDePartes(partes, totalPago) {
   if (AJUSTES.comissaoLiquida === false) return 1;
   var taxa = 0, bruto = 0;
   (partes || []).forEach(function (x) {
     bruto += numero(x.valor);
-    if (x.metodo === 'Vale-presente' || x.metodo === 'Cortesia' || x.metodo === 'Permuta') return;
+    if (x.metodo === 'Vale-presente') { taxa += numero(x.valor) * (1 - fatorDoVale(x.codigo)); return; }
+    if (x.metodo === 'Cortesia' || x.metodo === 'Permuta') return;
     taxa += numero(x.valor) * taxaPctDaParte(x).pct / 100;
   });
   var base = totalPago > 0 ? totalPago : bruto;
@@ -912,11 +923,35 @@ function fatorDaComanda(id, memo) {
   return f;
 }
 
+// fator (0 a 1) do vale-presente: o mesmo da venda dele (vendido numa comanda no cartão = líquido da maquininha).
+// Vale sem venda registrada (cortesia, campanha, anterior às comandas) = 1.
+var _calculandoVale = {};
+function fatorDoVale(codigo) {
+  if (AJUSTES.comissaoLiquida === false) return 1;
+  var cod = codigoLimpo(codigo);
+  if (!cod || _calculandoVale[cod]) return 1; // nunca volta ao mesmo vale enquanto calcula
+  _calculandoVale[cod] = 1;
+  try {
+    var v = acharVale(cod);
+    return v && v.comanda ? fatorDaComanda(v.comanda) : 1;
+  } finally { delete _calculandoVale[cod]; }
+}
+
 // fator de uma linha de Pagamentos (venda do balcão, do site ou de comanda)
 function fatorDoPagamento(p, memo) {
   if (!p || AJUSTES.comissaoLiquida === false) return 1;
-  if (p.comanda) return fatorDaComanda(p.comanda, memo);
-  return fatorDePartes(partesRecebidas([p]), numero(p.valor) + numero(p.vale_usado));
+  var vale = numero(p.vale_usado);
+  if (p.comanda) {
+    var fc = fatorDaComanda(p.comanda, memo);
+    // vale no próprio item (não está nos pagamentos da comanda): essa parte vale o líquido da venda do vale
+    var vi = valeDoItemNaComanda(p);
+    var total = numero(p.valor) + numero(p.permuta) + vale;
+    if (!(vi > 0) || !(total > 0)) return fc;
+    return Math.max(0, Math.min(1, ((total - vi) * fc + vi * fatorDoVale(p.vale)) / total));
+  }
+  var partes = partesRecebidas([p]);
+  if (vale > 0 && p.vale) partes.push({ metodo: 'Vale-presente', codigo: p.vale, valor: vale });
+  return fatorDePartes(partes, numero(p.valor) + vale);
 }
 
 // taxa estimada e valor líquido de UMA venda (linha de Pagamentos): a taxa efetiva é a média das partes pagas no cartão/link/Pix da venda
@@ -1954,7 +1989,8 @@ function bancada_fecharComanda(d, m) {
       }
       var valorLinha = it.total;
       var valeUsado = it.vale ? it.valeUsado * it.qtd : 0;
-      // vale-presente no próprio item (o item fica R$ 0,00): o serviço foi pago quando o vale foi vendido; a comissão é sobre o valor cheio
+      // vale-presente no próprio item (o item fica R$ 0,00): o serviço foi pago quando o vale foi vendido; a comissão é sobre o valor
+      // cheio menos a taxa da venda do vale (fatorDoVale)
       var valeDoItem = it.vale ? dinheiro(numero(it.valeUsado) * it.qtd) : 0;
       var valeCod = it.vale || '';
       if (vale && vale.resta > 0.009 && valorLinha > 0.009 && !valeCod) {
@@ -1996,7 +2032,7 @@ function bancada_fecharComanda(d, m) {
         try { movimentarEstoque(it.id, -it.qtd, 'venda', 'Comanda ' + cm.id + ' · ' + cm.nome, 'comanda:' + cm.id, m.email); } catch (e) { Logger.log('estoque: ' + e.message); }
         if (it.profissional) {
           var pr = profissionalPorNome(it.profissional);
-          if (pr && pr.comissaoProduto > 0) gravarComissao({ ref: cm.id + '-' + idx, data: hoje, profissional: pr.nome, origem: 'produto', item: it.nome + ' · ' + cm.nome, base: dinheiro(it.total * fatorComanda + valeDoItem), pct: pr.comissaoProduto });
+          if (pr && pr.comissaoProduto > 0) gravarComissao({ ref: cm.id + '-' + idx, data: hoje, profissional: pr.nome, origem: 'produto', item: it.nome + ' · ' + cm.nome, base: dinheiro(it.total * fatorComanda + valeDoItem * fatorDoVale(it.vale)), pct: pr.comissaoProduto });
         }
       } else if (it.tipo === 'servico') {
         if (a) {
@@ -2006,7 +2042,7 @@ function bancada_fecharComanda(d, m) {
           aplicarConsumo(a3.servico_id, 'atend:' + a3.id, a3.nome, true, m.email);
         } else {
           // serviço feito na hora, sem agendamento (a profissional é obrigatória, conferida acima)
-          gravarComissao({ ref: cm.id + '-' + idx, data: hoje, profissional: it.profissional, origem: 'comanda', item: it.nome + ' · ' + cm.nome, base: dinheiro(it.total * fatorComanda + valeDoItem),
+          gravarComissao({ ref: cm.id + '-' + idx, data: hoje, profissional: it.profissional, origem: 'comanda', item: it.nome + ' · ' + cm.nome, base: dinheiro(it.total * fatorComanda + valeDoItem * fatorDoVale(it.vale)),
             pct: pctComissao(it.profissional, it.id) });
           aplicarConsumo(it.id, 'comanda:' + cm.id + '-' + idx, cm.nome, true, m.email);
         }
