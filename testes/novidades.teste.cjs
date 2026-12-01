@@ -310,10 +310,14 @@ console.log('— revisão de segurança');
   // 1. a profissional não vê código de vale-presente nem dados de quem recebe
   const cv = chamar('b_salvarComanda', { token: rec, comanda: { cpf: MARIA, itens: [{ tipo: 'vale', vale: { tipo: 'valor', valor: 300, nome: 'Ana Recebe', whatsapp: '85988887777', email: 'ana@x.com' } }] } }).dados;
   chamar('b_fecharComanda', { token: rec, id: cv.id, pagamentos: [{ metodo: 'Pix', valor: 300 }] });
-  const atL = chamar('b_agendarServico', { token: rec, servicoId: 'drenagem', profissional: 'Lia Esteticista', data: dia, hora: '11:00', cpf: MARIA, pagamento: 'no_dia' }).dados;
+  const rAg = chamar('b_agendarServico', { token: rec, servicoId: 'drenagem', profissional: 'Lia Esteticista', data: dia, hora: '11:00', cpf: MARIA, pagamento: 'no_dia' });
+  const atL = rAg.dados || {};
+  ok(rAg.ok && atL.id, 'horário da Lia marcado para o teste da comanda', { erro: rAg.erro, codigo: rAg.codigo, dia });
   r = chamar('b_comandasCliente', { token: lia, atendimentoId: atL.id });
   const txt = JSON.stringify(r.dados);
-  ok(r.ok && !/AMBAR-/.test(txt) && !/88887777|ana@x\.com/.test(txt), 'a profissional não vê o código do vale nem o contato de quem recebe', txt.slice(0, 300));
+  // em dez/2026 este caso falhou uma vez (r.dados nulo) e não se repetiu em 400+ execuções: se voltar, a mensagem mostra o motivo
+  ok(r.ok && !/AMBAR-/.test(txt) && !/88887777|ana@x\.com/.test(txt), 'a profissional não vê o código do vale nem o contato de quem recebe',
+    r.ok ? txt.slice(0, 300) : { erro: r.erro, codigo: r.codigo, atendimento: atL.id, profissional: atL.profissional, quando: new Date().toISOString() });
   chamar('b_atualizarAtendimento', { token: rec, id: atL.id, status: 'cancelado' });
   // 2. o hash guardado na planilha não serve como login
   const tok = chamar('entrar', { cpf: MARIA, senha: 'abc12345' }).dados.token;
