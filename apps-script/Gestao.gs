@@ -232,7 +232,61 @@ function baseDoAtendimento(a) {
     return pac && pac.sessoes ? dinheiro(pac.preco / pac.sessoes) : 0;
   }
   var pago = a.order_nsu ? lerAba('Pagamentos').filter(function (p) { return String(p.order_nsu) === String(a.order_nsu); })[0] : null;
-  return dinheiro(numero(a.valor) * (pago ? fatorDoPagamento(pago) : 1));
+  if (!pago) return dinheiro(numero(a.valor));
+  // vale-presente posto no próprio item da comanda: já foi pago quando o vale foi vendido, não tem taxa
+  var semTaxa = Math.min(valeDoItemNaComanda(pago), numero(a.valor));
+  return dinheiro((numero(a.valor) - semTaxa) * fatorDoPagamento(pago) + semTaxa);
+}
+
+// parte de uma venda de comanda paga com vale-presente posto no campo "cupom ou vale" do item (o item fica R$ 0,00 na comanda).
+// Não entra no fator da comanda (que só vê o que foi recebido no fechamento); vale usado em "Receber" já está no fator.
+function valeDoItemNaComanda(pg) {
+  if (!pg || !pg.comanda || !pg.vale || !(numero(pg.vale_usado) > 0)) return 0;
+  var cm = lerAba('Comandas').filter(function (x) { return String(x.id) === String(pg.comanda); })[0];
+  var codigo = codigoLimpo(pg.vale);
+  var noReceber = parseJson(cm && cm.pagamentos, []).some(function (x) { return x && x.metodo === 'Vale-presente' && codigoLimpo(x.codigo) === codigo; });
+  return noReceber ? 0 : numero(pg.vale_usado);
+}
+
+// Conserto (uma vez): até 01/12/2026, serviço pago na comanda com vale-presente no próprio item gravava o atendimento com R$ 0,00
+// e a comissão de quem atendeu não saía (o vale vendido não gera comissão: ela nasce quando o serviço é feito).
+// Refaz só o que ainda não foi pago (gravarComissao não mexe em comissão paga).
+function repararComissoesDeValeNaComanda() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('REPARO_VALE_COMANDA') === '1') return 0;
+  var n = 0;
+  try {
+    var atends = {};
+    lerAba('Atendimentos').forEach(function (a) { if (a.id && a.order_nsu) atends[String(a.order_nsu)] = a; });
+    var comandas = {};
+    lerAba('Comandas').forEach(function (c) { if (c.id) comandas[String(c.id)] = c; });
+    lerAba('Pagamentos').forEach(function (pg) {
+      if (pg.status !== 'pago' || !pg.comanda || pg.tipo_item !== 'servico' || !pg.vale || !(numero(pg.vale_usado) > 0)) return;
+      var cheio = dinheiro(numero(pg.valor) + numero(pg.vale_usado) + numero(pg.permuta));
+      var a = atends[String(pg.order_nsu)];
+      if (a) {
+        if (a.status !== 'atendido' || numero(a.valor) + 0.009 >= cheio) return;
+        atualizarLinha('Atendimentos', a._linha, { valor: cheio, atualizado_em: agoraTexto() });
+        comissaoDoAtendimento(Object.assign({}, a, { valor: cheio }), true);
+        n++;
+        return;
+      }
+      // serviço feito na hora (sem horário na agenda): comissão "comanda" com o número do item
+      var cm = comandas[String(pg.comanda)];
+      if (!cm || cm.status !== 'fechada') return;
+      var itens = parseJson(cm.itens, []);
+      for (var i = 0; i < itens.length; i++) {
+        var it = itens[i] || {};
+        if (it.tipo !== 'servico' || String(it.id) !== String(pg.plano_id) || codigoLimpo(it.vale) !== codigoLimpo(pg.vale) || !it.profissional || it.atendimentoId) continue;
+        gravarComissao({ ref: cm.id + '-' + i, data: String(cm.fechada_em || '').slice(0, 10) || dataTexto(pg.criado_em), profissional: it.profissional, origem: 'comanda',
+          item: it.nome + ' · ' + cm.nome, base: dinheiro(numero(it.total) * fatorDaComanda(cm.id) + numero(pg.vale_usado)), pct: pctComissao(it.profissional, it.id) });
+        n++;
+        break;
+      }
+    });
+    props.setProperty('REPARO_VALE_COMANDA', '1');
+  } catch (e) { Logger.log('reparo comissão vale: ' + e.message); }
+  return n;
 }
 
 // atendido → comissão a pagar; desfeito/falta → cancela
@@ -317,6 +371,7 @@ function sincronizarComissoesAulas(de, ate) {
   // aparece mesmo com novembro aberto na tela (antes só o mês da tela era refeito e a aula ficava de fora)
   var inicioJanela = somarDias(hojeTexto(), -DIAS_VENDA_PASSADA);
   if (de > inicioJanela) de = inicioJanela;
+  repararComissoesDeValeNaComanda();
   var cache = CacheService.getScriptCache();
   var chave = de + '_' + ate;
   if (cache.get('comissoes_aulas') === chave) return;
@@ -1899,6 +1954,8 @@ function bancada_fecharComanda(d, m) {
       }
       var valorLinha = it.total;
       var valeUsado = it.vale ? it.valeUsado * it.qtd : 0;
+      // vale-presente no próprio item (o item fica R$ 0,00): o serviço foi pago quando o vale foi vendido; a comissão é sobre o valor cheio
+      var valeDoItem = it.vale ? dinheiro(numero(it.valeUsado) * it.qtd) : 0;
       var valeCod = it.vale || '';
       if (vale && vale.resta > 0.009 && valorLinha > 0.009 && !valeCod) {
         var usa = Math.min(vale.resta, valorLinha);
@@ -1939,17 +1996,17 @@ function bancada_fecharComanda(d, m) {
         try { movimentarEstoque(it.id, -it.qtd, 'venda', 'Comanda ' + cm.id + ' · ' + cm.nome, 'comanda:' + cm.id, m.email); } catch (e) { Logger.log('estoque: ' + e.message); }
         if (it.profissional) {
           var pr = profissionalPorNome(it.profissional);
-          if (pr && pr.comissaoProduto > 0) gravarComissao({ ref: cm.id + '-' + idx, data: hoje, profissional: pr.nome, origem: 'produto', item: it.nome + ' · ' + cm.nome, base: dinheiro(it.total * fatorComanda), pct: pr.comissaoProduto });
+          if (pr && pr.comissaoProduto > 0) gravarComissao({ ref: cm.id + '-' + idx, data: hoje, profissional: pr.nome, origem: 'produto', item: it.nome + ' · ' + cm.nome, base: dinheiro(it.total * fatorComanda + valeDoItem), pct: pr.comissaoProduto });
         }
       } else if (it.tipo === 'servico') {
         if (a) {
-          atualizarLinha('Atendimentos', a._linha, { status: 'atendido', pagamento: 'pago', order_nsu: nsu, credito_id: creditoId || '', valor: it.total, comanda: cm.id, atualizado_em: agoraTexto() });
+          atualizarLinha('Atendimentos', a._linha, { status: 'atendido', pagamento: 'pago', order_nsu: nsu, credito_id: creditoId || '', valor: dinheiro(it.total + valeDoItem), comanda: cm.id, atualizado_em: agoraTexto() });
           var a3 = lerAba('Atendimentos').filter(function (y) { return y.id === a.id; })[0];
           comissaoDoAtendimento(a3, true);
           aplicarConsumo(a3.servico_id, 'atend:' + a3.id, a3.nome, true, m.email);
         } else {
           // serviço feito na hora, sem agendamento (a profissional é obrigatória, conferida acima)
-          gravarComissao({ ref: cm.id + '-' + idx, data: hoje, profissional: it.profissional, origem: 'comanda', item: it.nome + ' · ' + cm.nome, base: dinheiro(it.total * fatorComanda),
+          gravarComissao({ ref: cm.id + '-' + idx, data: hoje, profissional: it.profissional, origem: 'comanda', item: it.nome + ' · ' + cm.nome, base: dinheiro(it.total * fatorComanda + valeDoItem),
             pct: pctComissao(it.profissional, it.id) });
           aplicarConsumo(it.id, 'comanda:' + cm.id + '-' + idx, cm.nome, true, m.email);
         }
