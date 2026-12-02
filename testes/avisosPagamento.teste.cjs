@@ -104,7 +104,7 @@ const doProf = chamar('b_entrar', { email: 'contato@acasaambar.com.br', senha: '
 ok(avisos(doProf).every((a) => !a.pedido || a.cpf), 'administração recebe o CPF para abrir a ficha');
 ok(!chamar('b_avisos', { token: 'x'.repeat(40) }).ok, 'sem login não vê avisos');
 const fonte = require('fs').readFileSync(R + '/Codigo.gs', 'utf8');
-ok(/Avisos: \[[^\]]*'nome',\s*\n[^\n]*\n\s*'descricao', 'valor', 'order_nsu'\]/.test(fonte), 'colunas novas da aba Avisos ficam no fim');
+ok(ctx.ABAS.Avisos.join(',').startsWith('id,criado_em,tipo,aula_id,data,hora,modalidade,professor,cpf,nome,descricao,valor,order_nsu'), 'colunas novas da aba Avisos ficam no fim', ctx.ABAS.Avisos);
 
 if (falhas) { console.log(`\n${falhas} falha(s)`); process.exit(1); }
 console.log('\nAvisos de pagamento do site: tudo certo');

@@ -17,6 +17,7 @@ var PERMISSOES = {
   b_ficha: ['admin', 'recepcao', 'professora'],
   b_agendar: ['admin', 'recepcao'],
   b_avisos: ['admin', 'recepcao', 'professora'],
+  b_juntarCadastros: ['admin', 'recepcao'],
   b_cancelarReserva: ['admin', 'recepcao'],
   b_alunos: ['admin', 'recepcao'],
   b_aluno: ['admin', 'recepcao'],
@@ -1920,6 +1921,14 @@ function bancada_avisos(d, m) {
       descricao: semAspaDeFormula(String(a.descricao || '')), valor: a.valor === '' || a.valor == null ? null : numero(a.valor) };
     if (nsu) { r.pedido = nsu; r.situacao = pedidos[nsu] || 'nao_confirmado'; }
     if (veCpf && soDigitos(a.cpf)) r.cpf = normCpf(a.cpf);
+    if (tipo === 'duplicado' && veCpf) {
+      // situação ao vivo: os dois cadastros ainda separados, ou já juntados
+      var outro = soDigitos(String(a.outro || '').replace(/^C/, ''));
+      var velho = outro ? buscarAluno(outro) : null;
+      r.outro = outro;
+      r.outroSemCpf = !temCpfReal(outro);
+      r.situacao = !velho || /^unificado/.test(String(velho.origem_cadastro)) ? 'juntado' : 'separado';
+    }
     return r;
   });
   var comConferir = {};
@@ -1929,6 +1938,22 @@ function bancada_avisos(d, m) {
     return !(a.tipo === 'pagando' && (a.situacao === 'pago' || comConferir[a.pedido]));
   }).sort(function (x, y) { return y.em.localeCompare(x.em) || y.id.localeCompare(x.id); }).slice(0, 80);
   return { avisos: lista, agora: agoraTexto() };
+}
+
+// aviso de cadastro repetido: junta o cadastro antigo sem CPF com a conta nova do site (o histórico passa para a conta com CPF)
+function bancada_juntarCadastros(d, m) {
+  var trava = LockService.getScriptLock();
+  esperarTrava(trava, 20000);
+  try {
+    var velho = buscarAluno(d.semCpf);
+    if (!velho || /^unificado/.test(String(velho.origem_cadastro))) throw new Error('Estes cadastros já foram juntados.');
+    if (temCpfReal(velho.cpf)) throw new Error('Os dois cadastros têm CPF: são pessoas diferentes ou é preciso corrigir à mão.');
+    if (!buscarAluno(d.cpf)) throw new Error('Cadastro com CPF não encontrado.');
+    var cpf = informarCpf(velho, d.cpf, m, true);
+    return { cpf: cpf };
+  } finally {
+    soltarTrava(trava);
+  }
 }
 
 function bancada_ajustes() {

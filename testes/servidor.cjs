@@ -109,6 +109,8 @@ if (require.main !== module) return;
   if (r && r.ok && r.dados && r.dados.id) chamar('cancelar', { token: toks['11144477735'], reservaId: r.dados.id });
   const r2 = reservaSite('11144477735', 'Yoga');
   if (!r2 || !r2.ok) console.log('aviso de exemplo não entrou:', r2 && r2.erro);
+  // conta nova no site com o WhatsApp da Fernanda (importada do Avec sem CPF): aviso "Cadastro repetido?"
+  chamar('cadastrar', { endereco: { cep: '60150-160', endereco: 'Rua Eduardo Salgado', numero: '448', bairro: 'Aldeota', cidade: 'Fortaleza', uf: 'CE' }, cpf: '713.488.524-02', nome: 'Fernanda Lopes Matos', whatsapp: '85997771111', email: 'fernanda.matos@gmail.com', senha: 'abc12345', privacidade: ctx.PRIVACIDADE_VERSAO });
   // pagamento do site que voltou sem confirmação da InfinitePay (aviso "conferir")
   const a3 = ctx.gerarAulas().filter((a) => a.modalidade === 'Yoga' && ctx.inicio(a).getTime() > Date.now() + 26 * 3600e3)[3];
   const r3 = a3 && chamar('reservar', { token: toks['93541134780'], aulaId: a3.id, tapete: 4, pagarAvulsa: true });

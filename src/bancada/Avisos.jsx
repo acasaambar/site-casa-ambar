@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useBancada } from './sessao.jsx';
-import { Modal, Vazio, Tag, Erro, plural, DIAS, hora, real } from './ui.jsx';
+import { Modal, Vazio, Tag, Erro, BotaoAcao, plural, DIAS, hora, real } from './ui.jsx';
 import { Icone } from './icones.jsx';
 import './css/avisos.css';
 
@@ -44,6 +44,8 @@ const SITUACAO = {
   descartado: { tom: 'apagado', texto: 'descartado pela equipe' },
   estornado: { tom: 'apagado', texto: 'estornado' },
   excluido: { tom: 'apagado', texto: 'excluído' },
+  separado: { tom: 'aviso', texto: 'conferir' },
+  juntado: { tom: 'ok', texto: 'juntado' },
 };
 
 // título curto de cada aviso (no canto e na lista)
@@ -52,9 +54,10 @@ export function tituloDoAviso(a) {
   if (a.tipo === 'pagando') return a.aulaId ? 'Reserva pelo site: pagando' : 'Compra pelo site: pagando';
   if (a.tipo === 'compra') return 'Compra pelo site';
   if (a.tipo === 'conferir') return 'Pagamento do site para conferir';
+  if (a.tipo === 'duplicado') return 'Cadastro repetido?';
   return 'Nova reserva pelo site';
 }
-const VERBO = { reserva: 'reservou', cancelou: 'cancelou', pagando: 'está pagando', compra: 'comprou', conferir: 'diz que pagou' };
+const VERBO = { reserva: 'reservou', cancelou: 'cancelou', pagando: 'está pagando', compra: 'comprou', conferir: 'diz que pagou', duplicado: 'criou conta no site com o' };
 
 // "Pilates, qui, 12/11 às 16h" ou "Plano mensal Pilates 2x · R$ 380,00"
 function oQue(a) {
@@ -107,7 +110,7 @@ export function useAvisos() {
     // ao fechar, tudo o que estava na lista conta como visto neste aparelho
     if (avisos[0]) { gravarVisto(email, avisos[0].em); setVisto(avisos[0].em); }
   };
-  return { dados, avisos, erro, novos, visto, aberto, abrir, fechar, toast, fecharToast: () => setToast(null) };
+  return { dados, avisos, erro, novos, visto, aberto, abrir, fechar, toast, fecharToast: () => setToast(null), recarregar: buscar };
 }
 
 export function BotaoAvisos({ avisos: av, className = '' }) {
@@ -124,7 +127,15 @@ export function BotaoAvisos({ avisos: av, className = '' }) {
 
 export function PainelAvisos({ avisos: av }) {
   const navigate = useNavigate();
-  const { dados, avisos, erro, visto, aberto, abrir, fechar, toast, fecharToast } = av;
+  const { chamar } = useBancada();
+  const { dados, avisos, erro, visto, aberto, abrir, fechar, toast, fecharToast, recarregar } = av;
+  const abrirCliente = (cpf) => { fechar(); navigate(`/bancada/alunos/${cpf}`); };
+  // cadastro repetido: junta o antigo (sem CPF) com a conta nova do site, depois de a equipe confirmar que é a mesma pessoa
+  const juntar = async (a) => {
+    if (!window.confirm(`Juntar os cadastros de ${a.nome}?\n\nO histórico do cadastro antigo (planos, aulas, atendimentos, pagamentos) passa para a conta do site, que tem CPF. Confira antes que é a mesma pessoa.`)) return;
+    await chamar('juntarCadastros', { semCpf: a.outro, cpf: a.cpf });
+    await recarregar();
+  };
   const irParaAula = (a) => {
     fechar();
     navigate('/bancada/agenda', { state: { dia: a.data, abrir: a.aulaId } });
@@ -150,7 +161,7 @@ export function PainelAvisos({ avisos: av }) {
       )}
 
       {aberto && (
-        <Modal rotulo="Reservas, compras e cancelamentos feitos pelo site" titulo="Avisos do site" aoFechar={fechar}>
+        <Modal rotulo="Reservas, compras, cancelamentos e cadastros feitos pelo site" titulo="Avisos do site" aoFechar={fechar}>
           <div className="b-form">
             <Erro>{erro}</Erro>
             {avisos.length === 0 ? (
@@ -175,12 +186,20 @@ export function PainelAvisos({ avisos: av }) {
                         <span className="b-meta">
                           {ehAula && <span>{quandoAula(a)}</span>}
                           {ehAula && (a.professor ? <span>com {a.professor}</span> : <span className="av-item__falta">sem quem dá a aula</span>)}
+                          {a.tipo === 'duplicado' && <span>conta nova no site</span>}
                           {a.valor != null && <span>{real(a.valor)}</span>}
                           <span>{haQuanto(a.em, dados?.agora)}</span>
                         </span>
                         {atencao && (
                           <span className="av-item__dica">
                             A InfinitePay não confirmou. Peça o comprovante e use <strong>Confirmar recebimento</strong> na ficha (Pagamentos); a reserva volta sozinha.
+                          </span>
+                        )}
+                        {a.tipo === 'duplicado' && a.situacao === 'separado' && (
+                          <span className="av-item__dica av-item__dica--calma">
+                            {a.outroSemCpf
+                              ? <>Se for a mesma pessoa, toque em <strong>Juntar cadastros</strong>: o histórico do cadastro antigo passa para a conta do site.</>
+                              : 'Os dois cadastros têm CPF: podem ser pessoas da mesma família. Confira as fichas.'}
                           </span>
                         )}
                         {a.tipo === 'pagando' && a.situacao === 'aguardando' && (
@@ -190,6 +209,11 @@ export function PainelAvisos({ avisos: av }) {
                       <span className="av-item__acoes">
                         {ehAula && <button type="button" className="botao botao--fantasma botao--p" onClick={() => irParaAula(a)}>Abrir a aula</button>}
                         {a.cpf && pagamento(a) && <button type="button" className={`botao botao--p ${atencao ? 'botao--cheio' : 'botao--fantasma'}`} onClick={() => irParaFicha(a)}>Abrir a ficha</button>}
+                        {a.tipo === 'duplicado' && a.situacao === 'separado' && a.outroSemCpf && a.cpf && (
+                          <BotaoAcao className="botao botao--cheio botao--p" acao={() => juntar(a)}>Juntar cadastros</BotaoAcao>
+                        )}
+                        {a.tipo === 'duplicado' && a.cpf && <button type="button" className="botao botao--fantasma botao--p" onClick={() => abrirCliente(a.cpf)}>Conta do site</button>}
+                        {a.tipo === 'duplicado' && a.outro && a.situacao === 'separado' && <button type="button" className="botao botao--fantasma botao--p" onClick={() => abrirCliente(a.outro)}>Cadastro antigo</button>}
                       </span>
                     </li>
                   );

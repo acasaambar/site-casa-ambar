@@ -226,7 +226,9 @@ var ABAS = {
   // avisos para a equipe (sino da bancada): reserva e cancelamento feitos pelo site
   Avisos: ['id', 'criado_em', 'tipo', 'aula_id', 'data', 'hora', 'modalidade', 'professor', 'cpf', 'nome',
     // pagamento pelo site (tipos pagando, compra, conferir): o que foi comprado, o valor e o pedido (a bancada mostra a situação ao vivo)
-    'descricao', 'valor', 'order_nsu'],
+    'descricao', 'valor', 'order_nsu',
+    // cadastro repetido (tipo duplicado): o outro cadastro com o mesmo WhatsApp ou e-mail ("C" + CPF ou código interno, para a planilha não virar número)
+    'outro'],
   Reservas: ['id', 'aula_id', 'data', 'hora', 'modalidade', 'professor', 'cpf', 'nome', 'tapete', 'status', 'criada_em', 'checkin_em', 'cancelada_em', 'credito_id', 'pagamento_nsu', 'expira_ms', 'lembrete'],
   Sessoes: ['token', 'cpf', 'criada_em', 'expira_em'],
   Bloqueios: ['data', 'hora', 'modalidade', 'motivo'],
@@ -611,8 +613,30 @@ function cadastrar(d) {
   } finally {
     soltarTrava(trava);
   }
+  avisarCadastroRepetido(cpf, d);
   var aluno = buscarAluno(cpf);
   return { token: criarSessao(cpf), aluno: publico(aluno) };
+}
+
+// Conta nova no site com o mesmo WhatsApp ou e-mail de outro cadastro (dez/2026, migração do Avec: cliente importada sem CPF
+// criava um segundo cadastro). Não junta sozinho: avisa a equipe no sino, que confere e junta com um toque (b_juntarCadastros).
+function avisarCadastroRepetido(cpf, d) {
+  try {
+    var w = normWhats(d.whatsapp), e = String(d.email || '').trim().toLowerCase();
+    var achado = null, porQue = '';
+    lerAba('Alunos').some(function (a) {
+      if (!a.cpf || normCpf(a.cpf) === cpf || String(a.ativo).toUpperCase() === 'NÃO' || /^(unificado|exclu)/.test(String(a.origem_cadastro))) return false;
+      var mesmoW = w.length >= 10 && normWhats(a.whatsapp) === w;
+      var mesmoE = e && String(a.email || '').trim().toLowerCase() === e;
+      if (!mesmoW && !mesmoE) return false;
+      // prefere o cadastro sem CPF (é o que dá para juntar)
+      if (!achado || (!temCpfReal(a.cpf) && temCpfReal(achado.cpf))) { achado = a; porQue = mesmoW && mesmoE ? 'WhatsApp e e-mail' : mesmoW ? 'WhatsApp' : 'e-mail'; }
+      return !temCpfReal(a.cpf);
+    });
+    if (!achado) return;
+    avisarEquipe('duplicado', { cpf: cpf, nome: String(d.nome || '').trim(), outro: normCpf(achado.cpf),
+      descricao: 'mesmo ' + porQue + ' de ' + achado.nome + (temCpfReal(achado.cpf) ? ' (outro CPF)' : ' (cadastro sem CPF)') });
+  } catch (err) { Logger.log('aviso de cadastro repetido: ' + err.message); }
 }
 
 function entrar(d) {
@@ -864,7 +888,8 @@ function avisarEquipe(tipo, r) {
     adicionarLinha('Avisos', { id: 'V' + Date.now() + ('00' + Math.floor(Math.random() * 1000)).slice(-3), criado_em: agoraTexto(), tipo: tipo, aula_id: String(r.aula_id || ''),
       data: r.data ? dataTexto(r.data) : '', hora: r.hora ? horaTexto(r.hora) : '', modalidade: String(r.modalidade || ''), professor: String(r.professor || ''),
       cpf: soDigitos(r.cpf) ? normCpf(r.cpf) : '', nome: String(r.nome || ''),
-      descricao: String(r.descricao || '').slice(0, 120), valor: r.valor != null && r.valor !== '' ? numero(r.valor) : '', order_nsu: String(r.order_nsu || '') });
+      descricao: String(r.descricao || '').slice(0, 120), valor: r.valor != null && r.valor !== '' ? numero(r.valor) : '', order_nsu: String(r.order_nsu || ''),
+      outro: r.outro ? 'C' + soDigitos(r.outro) : '' });
   } catch (e) { Logger.log('aviso para a equipe: ' + e.message); }
 }
 

@@ -68,3 +68,7 @@
   .av-item__marca { grid-row: 1 / span 2; }
   .av-item > .av-item__acoes { grid-column: 2; flex-direction: row; flex-wrap: wrap; justify-self: start; }
 }
+
+/* cadastro repetido (conta nova do site com o mesmo WhatsApp/e-mail de outro cadastro) */
+.av-item--duplicado .av-item__marca { background: var(--b-caramelo, #A6845E); }
+.av-toast__icone--duplicado { background: rgba(166, 132, 94, 0.4); }
