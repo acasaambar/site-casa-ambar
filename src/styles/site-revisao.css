@@ -188,3 +188,6 @@ picture { display: contents; }
   background: transparent; color: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
 .aviso-site__fechar:hover { background: rgba(251, 248, 239, 0.14); }
 .aviso-site__fechar:focus-visible { outline: 2px solid #FBF8EF; outline-offset: 2px; }
+
+/* "não sou robô": a Cloudflare pediu para marcar a caixinha (dez/2026) */
+.aviso-verificacao { margin: 4px 0 0; padding: 10px 14px; border-left: 3px solid var(--caramelo-escuro, #7A5C3A); background: rgba(166, 132, 94, 0.12); border-radius: 8px; font-size: 13px; line-height: 1.5; }

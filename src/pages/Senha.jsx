@@ -38,10 +38,11 @@ export function EsqueciSenha() {
     e.preventDefault();
     setErro(null);
     if (!cpfValido(cpf)) return setErro({ msg: 'Confira o CPF digitado.' });
-    if (verif.falta) return setErro({ msg: verif.falta });
+    if (verif.falhou) return setErro({ msg: verif.falta });
     setEnviando(true);
     try {
-      await api.esqueciSenha(soDigitos(cpf), verif.token);
+      // o envio espera a confirmação da Cloudflare (até 20 s) em vez de travar o botão
+      await api.esqueciSenha(soDigitos(cpf), await verif.esperar());
       setEnviado(true);
     } catch (err) {
       setErro({ msg: err.message, codigo: err.codigo });
@@ -76,9 +77,10 @@ export function EsqueciSenha() {
               <input type="text" inputMode="numeric" autoComplete="username" placeholder="000.000.000-00" value={cpf}
                 onChange={(e) => setCpf(mascaraCPF(e.target.value))} />
             </label>
+            {verif.aviso && <p className="aviso-verificacao" role="status">{verif.aviso}</p>}
             {verif.caixa}
             {erro && <p className="erro" role="alert">{erro.msg}</p>}
-            <button type="submit" className="botao botao--cheio" disabled={enviando}>{enviando ? 'Enviando…' : 'Enviar link'}</button>
+            <button type="submit" className="botao botao--cheio" disabled={enviando}>{enviando ? (verif.ligada && !verif.token ? 'Confirmando que você não é um robô…' : 'Enviando…') : 'Enviar link'}</button>
           </form>
           <p className="entrar__ajuda"><Link to="/entrar">Lembrei a senha</Link></p>
         </>

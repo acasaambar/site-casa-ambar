@@ -81,14 +81,16 @@ export default function Entrar() {
       if (problema) return falhar(problema, 'senha');
       if (f.senha !== f.senha2) return falhar('As senhas não conferem.', 'senha2');
       if (!aceitePrivacidade) return falhar('Para criar a conta, leia e aceite a Política de Privacidade.', 'privacidade');
-      if (verif.falta) return setErro(verif.falta);
+      if (verif.falhou) return setErro(verif.falta);
     }
     setEnviando(true);
     try {
+      // "não sou robô": o envio espera a confirmação da Cloudflare (até 20 s) em vez de travar o botão
+      const verificacao = modo === 'cadastro' ? await verif.esperar() : '';
       await (
         modo === 'entrar'
           ? await entrar(soDigitos(f.cpf), f.senha)
-          : await cadastrar({ nome: f.nome.trim(), cpf: soDigitos(f.cpf), whatsapp: soDigitos(f.whatsapp), email: f.email.trim(), senha: f.senha, comoConheceu: f.comoConheceu, endereco, verificacao: verif.token, privacidade: POLITICA_VERSAO })
+          : await cadastrar({ nome: f.nome.trim(), cpf: soDigitos(f.cpf), whatsapp: soDigitos(f.whatsapp), email: f.email.trim(), senha: f.senha, comoConheceu: f.comoConheceu, endereco, verificacao, privacidade: POLITICA_VERSAO })
       );
       // a ficha de saúde não é pedida aqui: aparece na primeira reserva e na primeira contratação de plano
       nav(destino, { replace: true });
@@ -217,11 +219,12 @@ export default function Entrar() {
               </>
             )}
 
+            {modo === 'cadastro' && verif.aviso && <p className="aviso-verificacao" role="status">{verif.aviso}</p>}
             {modo === 'cadastro' && verif.caixa}
             {erro && !erroNome && <p className="erro" role="alert">{erro}</p>}
 
             <button type="submit" className="botao botao--cheio" disabled={enviando} aria-busy={enviando}>
-              {enviando ? 'Aguarde…' : modo === 'entrar' ? 'Entrar' : 'Criar minha conta'}
+              {enviando ? (modo === 'cadastro' && verif.ligada && !verif.token ? 'Confirmando que você não é um robô…' : 'Aguarde…') : modo === 'entrar' ? 'Entrar' : 'Criar minha conta'}
             </button>
           </form>
           </div>
