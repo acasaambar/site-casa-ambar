@@ -83,6 +83,8 @@ var PERMISSOES = {
   b_salvarAnamneseProf: ['admin', 'recepcao', 'professora'],
   b_excluirAnamneseProf: ['admin', 'recepcao', 'professora'],
   b_comandasCliente: ['admin', 'recepcao', 'professora'],
+  b_recibo: ['admin', 'recepcao'],
+  b_enviarRecibo: ['admin', 'recepcao'],
   b_importarClientes: ['admin'],
   // comandas e caixa
   b_comandas: ['admin', 'recepcao'],

@@ -2080,3 +2080,156 @@ function bancada_fecharComanda(d, m) {
   });
   return saida;
 }
+
+// ============================================================
+//  RECIBOS (dez/2026): recibo de compra de serviço, aula, plano, pacote, produto ou vale-presente
+//  Um recibo por comanda fechada, ou por venda fora de comanda (balcão, agenda, site).
+//  Link público assinado (#/recibo/<ref>.<assinatura>), sem CPF nem contato; envio por WhatsApp (link pronto) e por e-mail.
+// ============================================================
+function tokenRecibo(ref) {
+  var assin = Utilities.computeHmacSha256Signature('recibo:' + String(ref), chaveConfirmacao());
+  return String(ref) + '.' + assin.slice(0, 12).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+function linkRecibo(ref) { return AJUSTES.siteUrl + '#/recibo/' + tokenRecibo(ref); }
+
+// texto da forma de pagamento: "Cartão de crédito Visa 3x", vale sem o código
+function formaRecibo(x) {
+  var m = String(x.metodo || '');
+  return m + (x.bandeira ? ' ' + x.bandeira : '') + (Number(x.parcelas) > 1 ? ' ' + Number(x.parcelas) + 'x' : '');
+}
+
+// ref = id da comanda ou order_nsu de uma venda; venda de comanda vira o recibo da comanda inteira
+function montarRecibo(ref) {
+  ref = String(ref || '').trim();
+  if (!/^[A-Z][A-Z0-9]{8,30}$/.test(ref)) return null;
+  var cm = acharComanda(ref);
+  if (cm) {
+    var valeItens = 0;
+    var itens = parseJson(cm.itens, []).map(function (i) {
+      var qtd = Number(i.qtd) || 1;
+      var semCobrar = !!(i.pago || i.pacote || i.pacoteDaComanda);
+      // vale-presente no campo "cupom ou vale" do item: não é desconto, é forma de pagamento (já pago na venda do vale)
+      var vale = i.vale ? dinheiro(numero(i.valeUsado) * qtd) : 0;
+      valeItens = dinheiro(valeItens + vale);
+      var obs = i.pacote || i.pacoteDaComanda ? 'sessão do pacote' : i.pago ? 'já pago antes' : vale > 0 ? 'pago com vale-presente' : '';
+      return { nome: String(i.nome || ''), qtd: qtd, preco: semCobrar ? 0 : dinheiro(numero(i.preco) * qtd),
+        desconto: dinheiro(Math.max(0, numero(i.desconto) - vale)), total: dinheiro(numero(i.total) + vale), obs: obs, profissional: String(i.profissional || '') };
+    });
+    var formasCm = parseJson(cm.pagamentos, []).filter(function (p) { return numero(p.valor) > 0; }).map(function (p) { return { forma: formaRecibo(p), valor: dinheiro(p.valor) }; });
+    if (valeItens > 0) formasCm.push({ forma: 'Vale-presente', valor: valeItens });
+    var subCm = dinheiro(itens.reduce(function (s, i) { return s + i.preco; }, 0));
+    var totCm = dinheiro(itens.reduce(function (s, i) { return s + i.total; }, 0));
+    return { ref: String(cm.id), tipo: 'comanda', numero: String(cm.id), situacao: cm.status === 'fechada' ? 'pago' : 'aberta', data: String(cm.fechada_em || cm.aberta_em || ''),
+      cpf: cm.cpf ? normCpf(cm.cpf) : '', nome: String(cm.nome || ''), whatsapp: String(cm.whatsapp || ''), itens: itens,
+      subtotal: subCm, desconto: dinheiro(Math.max(0, subCm - totCm)), total: totCm, formas: formasCm, reciboSite: '' };
+  }
+  var todos = lerAba('Pagamentos');
+  var pg = todos.filter(function (p) { return String(p.order_nsu) === ref; })[0];
+  if (!pg) return null;
+  if (pg.comanda) return montarRecibo(String(pg.comanda));
+  // venda do balcão com vários itens (mesma pessoa, mesmo lançamento): um recibo só
+  // (a observação de cada linha leva "Venda com N itens: A + B." — às vezes depois de outra anotação)
+  var grupo = [pg];
+  var resumoVenda = (String(pg.observacao || '').match(/Venda com \d+ itens: [^\n]*?\./) || [])[0];
+  if (resumoVenda) {
+    var t0 = momentoDe(pg.criado_em).getTime();
+    grupo = todos.filter(function (p) {
+      return !p.comanda && normCpf(p.cpf) === normCpf(pg.cpf) && String(p.registrado_por) === String(pg.registrado_por) &&
+        String(p.observacao || '').indexOf(resumoVenda) >= 0 && Math.abs(momentoDe(p.criado_em).getTime() - t0) <= 60000;
+    });
+  }
+  var situacao = grupo.every(function (p) { return p.status === 'pago'; }) ? 'pago' : String(pg.status);
+  var itens2 = grupo.map(function (p) {
+    var pago = dinheiro(numero(p.valor) + numero(p.vale_usado));
+    var orig = numero(p.valor_original) > 0 ? dinheiro(p.valor_original) : pago;
+    var bonus = Number(p.bonus_aulas) || 0;
+    return { nome: String(p.descricao || '') + (bonus ? ' + ' + bonus + (bonus === 1 ? ' aula' : ' aulas') + ' de presente' : ''), qtd: 1, preco: orig,
+      desconto: dinheiro(Math.max(0, orig - pago)), total: pago, obs: numero(p.vale_usado) > 0 ? 'vale-presente ' + brl(p.vale_usado) : '', profissional: String(p.profissional || '') };
+  });
+  var formas = [];
+  grupo.forEach(function (p) {
+    var partes = partesDoPagamento(p);
+    if (partes) partes.forEach(function (x) { formas.push({ forma: formaRecibo(x), valor: dinheiro(x.valor) }); });
+    else if (numero(p.valor) > 0) formas.push({ forma: formaRecibo(p) || 'Pagamento', valor: dinheiro(p.valor) });
+    if (numero(p.vale_usado) > 0) formas.push({ forma: 'Vale-presente', valor: dinheiro(p.vale_usado) });
+  });
+  // várias linhas da mesma forma (venda com vários itens): soma numa linha
+  var juntas = {};
+  formas.forEach(function (f) { juntas[f.forma] = dinheiro((juntas[f.forma] || 0) + f.valor); });
+  var subtotal = dinheiro(itens2.reduce(function (s, i) { return s + i.preco; }, 0));
+  var total = dinheiro(itens2.reduce(function (s, i) { return s + i.total; }, 0));
+  var al = pg.cpf ? buscarAluno(pg.cpf) : null;
+  return { ref: String(pg.order_nsu), tipo: 'venda', numero: String(pg.order_nsu), situacao: situacao, data: String(pg.pago_em || pg.criado_em || ''),
+    cpf: pg.cpf ? normCpf(pg.cpf) : '', nome: String(pg.nome || ''), whatsapp: al ? String(al.whatsapp || '') : '', itens: itens2,
+    subtotal: subtotal, desconto: dinheiro(subtotal - total), total: total,
+    formas: Object.keys(juntas).map(function (k) { return { forma: k, valor: juntas[k] }; }), reciboSite: String(pg.recibo || '') };
+}
+
+// o que sai do servidor (bancada ou link público): sem CPF; o público também sem contato
+function reciboPublico(r, comContato) {
+  var x = { numero: r.numero, tipo: r.tipo, situacao: r.situacao, data: r.data, nome: r.nome, itens: r.itens, subtotal: r.subtotal, desconto: r.desconto,
+    total: r.total, formas: r.formas, reciboSite: r.reciboSite,
+    casa: { nome: 'Casa Âmbar', endereco: 'Rua Eduardo Salgado, 448 · Aldeota · Fortaleza (CE)', whatsapp: '(85) 99185-6528', instagram: '@acasaambar' } };
+  if (comContato) { x.whatsapp = r.whatsapp; }
+  return x;
+}
+
+function textoWhatsRecibo(r, link) {
+  var linhas = r.itens.map(function (i) { return '• ' + i.nome + (i.qtd > 1 ? ' × ' + i.qtd : '') + ': ' + (i.total > 0 ? brl(i.total) : i.obs || brl(0)); });
+  return 'Olá, ' + String(r.nome || '').split(' ')[0] + '! Agradecemos a sua visita à Casa Âmbar ✨\n\nSegue o recibo da sua compra:\n' + linhas.join('\n') +
+    '\n\nTotal: ' + brl(r.total) + (r.formas.length ? ' (' + r.formas.map(function (f) { return f.forma; }).join(' + ') + ')' : '') +
+    '\n\nRecibo completo (dá para salvar em PDF): ' + link;
+}
+
+function reciboDaBancada(d) {
+  var r = montarRecibo(d.ref);
+  if (!r) throw new Error('Recibo não encontrado.');
+  if (r.situacao === 'aberta') throw new Error('A comanda ainda está aberta: o recibo sai depois de fechar.');
+  if (r.situacao !== 'pago') throw new Error('Esta venda está como "' + r.situacao + '": não há recibo.');
+  return r;
+}
+
+// admin e recepção: dados do recibo + link + texto pronto para o WhatsApp + e-mail do cadastro
+function bancada_recibo(d, m) {
+  var r = reciboDaBancada(d);
+  var link = linkRecibo(r.ref);
+  var al = r.cpf ? buscarAluno(r.cpf) : null;
+  return { recibo: reciboPublico(r, true), ref: r.ref, link: link, textoWhats: textoWhatsRecibo(r, link), email: al ? String(al.email || '') : '',
+    whatsapp: r.whatsapp || (al ? String(al.whatsapp || '') : '') };
+}
+
+function bancada_enviarRecibo(d, m) {
+  var r = reciboDaBancada(d);
+  var email = String(d.email || '').trim().toLowerCase();
+  if (!emailValido(email)) throw new Error('Informe um e-mail válido.');
+  var link = linkRecibo(r.ref);
+  var linhas = r.itens.map(function (i) {
+    return '<tr><td style="padding:8px 0;border-bottom:1px solid #E9DDC5;font-family:Arial,sans-serif;font-size:14px;color:#2F3821">' + escHtml(i.nome) + (i.qtd > 1 ? ' × ' + i.qtd : '') +
+      (i.obs ? '<br><span style="font-size:12px;color:#8A8670">' + escHtml(i.obs) + '</span>' : '') + '</td>' +
+      '<td style="padding:8px 0;border-bottom:1px solid #E9DDC5;font-family:Arial,sans-serif;font-size:14px;color:#2F3821;text-align:right;white-space:nowrap">' + escHtml(brl(i.total)) + '</td></tr>';
+  }).join('');
+  var tabela = '<table style="width:100%;border-collapse:collapse;margin:6px 0 14px">' + linhas +
+    (r.desconto > 0 ? '<tr><td style="padding:8px 0;font-family:Arial,sans-serif;font-size:13px;color:#7E3717">Descontos</td><td style="padding:8px 0;font-family:Arial,sans-serif;font-size:13px;color:#7E3717;text-align:right">− ' + escHtml(brl(r.desconto)) + '</td></tr>' : '') +
+    '<tr><td style="padding:10px 0;font-family:Arial,sans-serif;font-size:15px;font-weight:bold;color:#2F3821">Total</td><td style="padding:10px 0;font-family:Arial,sans-serif;font-size:17px;font-weight:bold;color:#2F3821;text-align:right">' + escHtml(brl(r.total)) + '</td></tr></table>' +
+    (r.formas.length ? '<p style="margin:0 0 6px;font-family:Arial,sans-serif;font-size:13px;color:#535647">Pago com: ' + escHtml(r.formas.map(function (f) { return f.forma + ' ' + brl(f.valor); }).join(' + ')) + '</p>' : '');
+  var dia = String(r.data).slice(0, 10).split('-').reverse().join('/');
+  try {
+    enviarEmail(email, 'Seu recibo · Casa Âmbar (' + dia + ')', 'Recibo', ['Olá, ' + String(r.nome || '').split(' ')[0] + '! Agradecemos a sua visita. Este é o recibo da sua compra de ' + dia + ' (nº ' + r.numero + ').'],
+      { texto: 'Ver ou salvar o recibo', url: link }, tabela);
+  } catch (e) {
+    if (/quota|limit|too many/i.test(e.message)) throw new Error('A cota de e-mails do Google acabou por hoje. Envie pelo WhatsApp ou tente amanhã.');
+    throw e;
+  }
+  registrar(m, 'enviou recibo por e-mail', r.numero + ' · ' + r.nome + ' · ' + email);
+  return { enviado: true, email: email };
+}
+
+// público: o link do recibo (sem senha); a assinatura impede trocar o número
+function verRecibo(d) {
+  var t = String(d.t || '');
+  if (!/^[A-Z][A-Z0-9]{8,30}\.[a-f0-9]{24}$/.test(t) || tokenRecibo(t.split('.')[0]) !== t) throw new Error('Este link de recibo não é válido. Fale com a Casa Âmbar pelo WhatsApp.');
+  var r = montarRecibo(t.split('.')[0]);
+  if (!r) throw new Error('Recibo não encontrado. Fale com a Casa Âmbar pelo WhatsApp.');
+  if (r.situacao !== 'pago') throw new Error('Este recibo não vale mais (a venda foi corrigida ou cancelada). Fale com a Casa Âmbar pelo WhatsApp.');
+  return reciboPublico(r, false);
+}

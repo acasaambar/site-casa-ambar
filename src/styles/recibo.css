@@ -1,0 +1,64 @@
+/* ============================================================
+   RECIBO PÚBLICO (#/recibo/...): folha da casa, imprimível (A4) e legível no celular
+   ============================================================ */
+.recibo-pagina { background: var(--papel, #F4EFDF); padding: 120px 16px 80px; min-height: 80vh; }
+.recibo-pagina__largura { max-width: 640px; margin: 0 auto; }
+.recibo-pagina__espera, .recibo-pagina__erro { display: grid; justify-items: center; gap: 14px; text-align: center; padding: 40px 0; }
+.recibo-pagina__erro p { font-size: 14px; line-height: 1.6; max-width: 46ch; }
+
+.recibo-folha {
+  background: #FFFDF6; color: var(--verde, #2F3821); border: 1px solid #E2D8BF; border-radius: 6px;
+  padding: 36px 38px 30px; box-shadow: 0 24px 50px -34px rgba(47, 56, 33, 0.5);
+}
+.recibo-folha__topo { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding-bottom: 22px; border-bottom: 1px solid #E2D8BF; }
+.recibo-folha__titulo { text-align: right; display: grid; gap: 4px; }
+.recibo-folha__titulo h1 { margin: 0; font-family: 'Italiana', serif; font-weight: 400; font-size: 40px; letter-spacing: 4px; text-transform: uppercase; line-height: 1; }
+.recibo-folha__titulo span { font-size: 12px; letter-spacing: 1px; color: #6B6A55; font-variant-numeric: tabular-nums; }
+
+.recibo-folha__dados { display: grid; grid-template-columns: 1fr auto; gap: 14px 24px; margin: 22px 0 18px; }
+.recibo-folha__dados div { display: grid; gap: 4px; min-width: 0; }
+.recibo-folha__dados dt { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--caramelo-escuro, #7A5C3A); }
+.recibo-folha__dados dd { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+
+.recibo-folha__itens { width: 100%; border-collapse: collapse; font-size: 14px; }
+.recibo-folha__itens thead th { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; font-weight: 400; color: var(--caramelo-escuro, #7A5C3A); text-align: left; padding: 0 0 8px; border-bottom: 1px solid #E2D8BF; }
+.recibo-folha__itens th:last-child, .recibo-folha__itens td:last-child { text-align: right; white-space: nowrap; padding-left: 16px; }
+.recibo-folha__itens tbody td { padding: 12px 0; border-bottom: 1px dashed #E2D8BF; vertical-align: top; line-height: 1.45; }
+.recibo-folha__itens small { display: block; font-size: 12px; color: #6B6A55; margin-top: 2px; }
+.recibo-folha__itens s { display: block; font-size: 12px; color: #6B6A55; }
+.recibo-folha__itens tfoot th { text-align: left; font-weight: 400; padding: 8px 0 0; }
+.recibo-folha__itens tfoot td { padding: 8px 0 0; }
+.recibo-folha__desc { color: var(--terracota, #7E3717); }
+.recibo-folha__total th, .recibo-folha__total td { padding-top: 14px !important; font-size: 16px; font-weight: 700 !important; }
+.recibo-folha__total td { font-size: 24px; }
+
+.recibo-folha__formas { margin: 22px 0 0; padding: 14px 16px; background: #F7F1E2; border-radius: 6px; display: grid; gap: 8px; }
+.recibo-folha__formas .rotulo { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--caramelo-escuro, #7A5C3A); }
+.recibo-folha__formas ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.recibo-folha__formas li { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
+
+.recibo-folha__declara { margin: 22px 0 0; font-size: 13px; line-height: 1.6; color: #535647; }
+.recibo-folha__casa { margin-top: 26px; padding-top: 16px; border-top: 1px solid #E2D8BF; display: grid; gap: 3px; font-size: 12px; color: #6B6A55; text-align: center; }
+.recibo-folha__casa strong { font-family: 'Italiana', serif; font-weight: 400; font-size: 20px; letter-spacing: 3px; color: var(--verde, #2F3821); text-transform: uppercase; }
+
+.recibo-pagina__acoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 24px; }
+
+@media (max-width: 560px) {
+  .recibo-pagina { padding-top: 96px; }
+  .recibo-folha { padding: 26px 18px 22px; }
+  .recibo-folha__titulo h1 { font-size: 30px; }
+  .recibo-folha__dados { grid-template-columns: 1fr; }
+  .recibo-pagina__acoes .botao { width: 100%; justify-content: center; }
+}
+
+/* impressão / PDF: só a folha */
+@media print {
+  body:has(.recibo-pagina) header, body:has(.recibo-pagina) footer:not(.recibo-folha__casa), body:has(.recibo-pagina) .whats,
+  body:has(.recibo-pagina) .aviso-site, body:has(.recibo-pagina) .recibo-pagina__acoes, body:has(.recibo-pagina) .frdev { display: none !important; }
+  body:has(.recibo-pagina) .recibo-folha header { display: flex !important; }
+  body:has(.recibo-pagina) { background: #fff !important; }
+  .recibo-pagina { padding: 0; background: #fff; min-height: 0; }
+  .recibo-folha { box-shadow: none; border: 0; padding: 0; background: #fff; }
+  .recibo-folha__topo { justify-content: space-between !important; }
+  @page { size: A4; margin: 18mm; }
+}

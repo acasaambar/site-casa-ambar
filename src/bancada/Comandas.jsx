@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useBancada, pode } from './sessao.jsx';
-import { useDados, Alertas, LinhasDePagamento, LINHA_PAGAMENTO, resumoLinhas, Carregando, Erro, Cabecalho, Modal, BotaoAcao, Vazio, Tag, BuscaAluno, Segmento, real, hora, hojeIso, somarDias, dataBR, linkWhats, primeiro,
+import { useDados, Alertas, LinhasDePagamento, LINHA_PAGAMENTO, resumoLinhas, Carregando, Erro, Cabecalho, Modal, BotaoAcao, Vazio, Tag, BuscaAluno, Segmento, real, hora, hojeIso, somarDias, dataBR, linkWhats,
   telFmt, numBR, plural, METODOS, useEsquecerPedidoDaRota, Aviso, Secao, Ajuda, Esqueleto, MenuMais, Kpi } from './ui.jsx';
 import './css/comandas.css';
 import { mascaraTelefone, soDigitos } from '../lib/util.js';
 import { IconeWhatsapp } from '../components/Marca.jsx';
+import { BotaoRecibo } from './Recibo.jsx';
 
 const ROTULO_TIPO = { servico: 'Serviço', pacote: 'Pacote', plano: 'Aula e plano', produto: 'Produto', vale: 'Vale-presente' };
 const NOME_TIPO = { servico: 'serviço', pacote: 'pacote', plano: 'aula ou plano', produto: 'produto' };
@@ -1040,19 +1041,15 @@ function TrocoCalc({ valor }) {
   );
 }
 
+// comanda fechada: recibo para enviar por WhatsApp ou e-mail (folha em Recibo.jsx, com o link do recibo para salvar em PDF)
 function Recibo({ c }) {
-  const texto = `Olá, ${primeiro(c.nome)}! Agradecemos a sua visita à Casa Âmbar ✨\n\n` +
-    c.itens.map((i) => `• ${i.nome}${i.qtd > 1 ? ` × ${i.qtd}` : ''}: ${i.pago ? 'já pago' : real(i.total)}`).join('\n') +
-    `\n\nTotal: ${real(c.total)} (${c.pagamentos.map((p) => p.metodo).join(' + ')})`;
   return (
     <div className="cm-recibo">
       <Aviso tom="ok" titulo="Comanda fechada">Os pagamentos entraram em Vendas e no caixa do dia.</Aviso>
-      {c.whatsapp && (
-        <div className="cm-recibo__zap">
-          <a className="botao botao--cheio botao--p com-icone" href={linkWhats(c.whatsapp, texto)} target="_blank" rel="noreferrer"><IconeWhatsapp tamanho={15} /> Enviar recibo por WhatsApp</a>
-          <span className="b-suave">{telFmt(c.whatsapp)}</span>
-        </div>
-      )}
+      <div className="cm-recibo__zap">
+        <BotaoRecibo refRecibo={c.id} rotulo="Enviar recibo" icone className="botao botao--cheio botao--p" />
+        <span className="b-suave">WhatsApp ou e-mail{c.whatsapp ? ` · ${telFmt(c.whatsapp)}` : ''}</span>
+      </div>
     </div>
   );
 }

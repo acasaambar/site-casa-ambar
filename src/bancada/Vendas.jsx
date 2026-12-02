@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import './css/vendas.css';
+import { BotaoRecibo } from './Recibo.jsx';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useBancada, pode } from './sessao.jsx';
 import { useDados, useEsquecerPedidoDaRota, Esqueleto, Erro, Cabecalho, Kpi, Modal, BotaoAcao, Abas, Segmento, Aviso, Ajuda, Tag, Vazio, CampoBandeira, LinhasDePagamento, LINHA_PAGAMENTO, resumoLinhas, METODOS, ehCartao, faltaBandeira,
@@ -295,6 +296,7 @@ function VendaAberta({ p, aoFechar, aoMudar }) {
           </div>
         </div>
         {p.valeUsado > 0 && <p className="vn-resumo__vale">+ {real(p.valeUsado)} pagos em vale-presente</p>}
+        {p.status === 'pago' && <div className="vn-resumo__recibo"><BotaoRecibo refRecibo={p.comanda || p.orderNsu} rotulo="Enviar recibo" icone className="botao botao--linha botao--p" /></div>}
         <dl className="vn-dados">
           <div><dt>Forma</dt><dd>{forma}</dd></div>
           <div><dt>Origem</dt><dd>{p.origem}</dd></div>

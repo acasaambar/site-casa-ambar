@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import './css/clientes.css';
+import { BotaoRecibo } from './Recibo.jsx';
 import { useBancada, pode } from './sessao.jsx';
 import { lembrar, guardarNaMemoria } from './memoria.js';
 import { Segmento, useDados, Alertas, CampoBandeira, faltaBandeira, LinhasDePagamento, LINHA_PAGAMENTO, resumoLinhas, Erro, Cabecalho, Tag, Modal, BotaoAcao, Vazio, Abas, BuscaAluno, STATUS_RESERVA, Aviso, Ajuda, Secao, Esqueleto, Kpi, MenuMais, MESES, cpfFmt, telFmt, dataBR, dataCurta, hora, real,
@@ -680,6 +681,8 @@ function PagamentosDoCliente({ lista, aoMudar }) {
   // pagamento do site em aberto com a mesma aula/plano já pago perto desse dia: provavelmente a recepção lançou pelo comprovante
   const jaLancado = (p) => (lista || []).some((x) => x.orderNsu !== p.orderNsu && x.status === 'pago' && x.planoId === p.planoId && distanciaDias(diaDe(x), diaDe(p)) <= 3);
   const acoes = (p) => {
+    // venda paga: recibo para enviar por WhatsApp ou e-mail (venda de comanda = recibo da comanda inteira)
+    if (p.status === 'pago') return <BotaoRecibo refRecibo={p.comanda || p.orderNsu} />;
     if (p.origem !== 'site' || !SITE_EM_ABERTO.includes(p.status)) return null;
     if (p.status === 'descartado' && p.descartadoPelaEquipe) return null;
     return (

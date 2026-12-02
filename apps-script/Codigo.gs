@@ -514,6 +514,8 @@ function doPost(e) {
       // confirmação do horário pelo link do lembrete
       verConfirmacao: verConfirmacao,
       responderConfirmacao: responderConfirmacao,
+      // recibo de compra pelo link (enviado por WhatsApp ou e-mail)
+      verRecibo: verRecibo,
       // bancada (login da equipe)
       b_entrar: bancadaEntrar,
       b_esqueci: bancadaEsqueci,

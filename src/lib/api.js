@@ -118,6 +118,7 @@ export const api = {
   regras: () => chamar('regras'),
   entrarEspera: (token, aulaId) => chamar('entrarEspera', { token, aulaId }),
   verConfirmacao: (t) => chamar('verConfirmacao', { t }),
+  verRecibo: (t) => chamar('verRecibo', { t }),
   responderConfirmacao: (t, resposta, recado) => chamar('responderConfirmacao', { t, resposta, recado }),
   sairEspera: (token, aulaId) => chamar('sairEspera', { token, aulaId }),
   sairLista: (t) => chamar('sairLista', { t }),
@@ -455,6 +456,8 @@ async function demo(acao, d) {
     }
     case 'regras':
       return { checkinAbreMinAntes: CONFIG.checkinAbreMinAntes, cancelarAteHorasAntes: CONFIG.cancelarAteHorasAntes, diasVisiveis: CONFIG.diasVisiveis, wellhubAtivo: true, aviso: null, semReserva: { Yoga: [], Pilates: [] } };
+    case 'verRecibo':
+      throw new Error('O recibo pelo link funciona só no sistema real.');
     case 'verConfirmacao':
     case 'responderConfirmacao':
       throw new Error('A confirmação de horário funciona só no sistema real.');
