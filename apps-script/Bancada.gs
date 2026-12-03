@@ -402,6 +402,7 @@ function formaDaReserva(r, creditos) {
 //  RESUMO DO DIA (tela inicial)
 // ============================================================
 function bancada_resumo(d, m) {
+  repararCreditosDeServicoNaHora();
   // pagamentos do site que ficaram em aberto e já têm o código da transação: confere de novo (no máximo a cada 10 min)
   if (m.papel !== 'professora') {
     try {

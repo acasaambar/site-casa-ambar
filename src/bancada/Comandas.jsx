@@ -397,10 +397,15 @@ export function ComandaModal({ id, inicial, aoFechar }) {
                       <button type="button" className="cm-mini" onClick={() => (it.tipo === 'vale' ? setVale({ idx }) : setEditando(idx))} disabled={salvando || (it.tipo !== 'vale' && !catalogo)}>
                         Editar
                       </button>
-                      {it.tipo === 'servico' && !it.profissional && <button type="button" className="cm-mini cm-mini--alerta" onClick={() => setEditando(idx)} disabled={!catalogo}>Escolher profissional</button>}
+                      {it.tipo === 'servico' && !it.profissional && !it.paraDepois && <button type="button" className="cm-mini cm-mini--alerta" onClick={() => setEditando(idx)} disabled={!catalogo}>Escolher profissional</button>}
+                      {/* só comprando: a sessão fica para agendar depois (sem profissional nem comissão agora) */}
+                      {it.tipo === 'servico' && !it.atendimentoId && !it.pago && !it.pacote && !it.profissional && !it.paraDepois && (
+                        <button type="button" className="cm-mini" onClick={() => mudarItem(idx, { paraDepois: true, usarPacote: false })} disabled={salvando}>Só comprando</button>
+                      )}
+                      {it.paraDepois && <button type="button" className="cm-mini" onClick={() => mudarItem(idx, { paraDepois: false })} disabled={salvando}>Vai fazer agora</button>}
                     </span>
                   )}
-                  {!fechada && balcao && tirando !== idx && it.tipo === 'servico' && !it.pago && (it.pacote || it.pacoteDisponivel) && (
+                  {!fechada && balcao && tirando !== idx && it.tipo === 'servico' && !it.pago && !it.paraDepois && (it.pacote || it.pacoteDisponivel) && (
                     <button type="button" className={`cm-pacote${it.pacote ? ' cm-pacote--usando' : ''}`} disabled={salvando}
                       // pacote vendido nesta mesma comanda: a escolha é guardada à parte (o crédito só nasce ao fechar)
                       onClick={() => mudarItem(idx, it.pacoteDaComanda || it.pacoteDisponivel?.daComanda ? { semPacoteDaComanda: !!it.pacote, usarPacote: false } : { usarPacote: !it.pacote })}>
@@ -623,12 +628,13 @@ function MetaItem({ it, fechada }) {
   if (it.atendimentoId) partes.push('da agenda');
   if (it.profissional) partes.push(`com ${it.profissional}`);
   if (it.pacote) partes.push(`sessão de ${it.pacoteDescricao || 'pacote'}`);
+  if (it.paraDepois) partes.push('só comprando · sessão para agendar depois');
   if (it.promocao) partes.push(`promoção ${it.promocao}`);
   if (it.bonus && it.tipo !== 'vale') partes.push(`${it.bonus.texto} (${it.bonus.nome})`);
   if (it.cupom) partes.push(`cupom ${it.cupom}`);
   if (it.vale && it.tipo !== 'vale') partes.push(`vale ${it.vale}`);
   if (it.valeCodigo) partes.push(`código ${it.valeCodigo}`);
-  const falta = !fechada && it.tipo === 'servico' && !it.profissional;
+  const falta = !fechada && it.tipo === 'servico' && !it.profissional && !it.paraDepois;
   if (!partes.length && !falta && !it.pago) return null;
   return (
     <span className="b-meta cm-item__meta">

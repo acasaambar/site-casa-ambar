@@ -1381,13 +1381,15 @@ function calcularItensComanda(itens, cpf, codigo) {
     var it = { uid: uidDeItem(x.uid), tipo: tipo, id: String(cat.id), nome: cat.nome, qtd: qtd, preco: dinheiro(cat.preco),
       profissional: String(x.profissional || '').slice(0, 60), atendimentoId: atend ? String(atend.id) : '', data: data, pago: pagoAntes, promocao: '', cupom: '', vale: '',
       valeUsado: 0, obs: String(x.obs || '').replace(/\s+/g, ' ').trim().slice(0, 200) };
+    // "só comprando" (dez/2026): serviço pago agora para fazer depois → vira crédito de 1 sessão para agendar; sem profissional e sem comissão agora
+    if (tipo === 'servico' && !atend && x.paraDepois) { it.paraDepois = true; it.profissional = ''; }
     if (it.pago) { it.valor = 0; it.total = 0; it.desconto = 0; return it; }
     // serviço de quem tem pacote: pode usar uma sessão em vez de cobrar
     if (tipo === 'servico' && cpf) {
       var cred = creditoDeServico(cpf, cat.id, data);
       var restam = cred ? cred.restantes - (usoPacote[cred.id] || 0) : 0;
       if (cred && restam > 0) it.pacoteDisponivel = { id: String(cred.id), descricao: String(cred.descricao), restantes: restam, fim: String(cred.fim) };
-      if (x.usarPacote) {
+      if (x.usarPacote && !it.paraDepois) {
         if (!it.pacoteDisponivel) throw new Error((x.nome || cat.nome) + ': não há pacote com sessão disponível para usar.');
         usoPacote[cred.id] = (usoPacote[cred.id] || 0) + 1;
         it.usarPacote = true;
@@ -1399,7 +1401,7 @@ function calcularItensComanda(itens, cpf, codigo) {
     }
     if (tipo === 'servico') {
       var pc = (pacotesNaComanda[cat.id] || []).filter(function (p) { return p.restam > 0; })[0];
-      if (pc && !x.semPacoteDaComanda) {
+      if (pc && !x.semPacoteDaComanda && !it.paraDepois) {
         pc.restam--;
         // o crédito do pacote nasce ao fechar a comanda; até lá o item guarda de qual linha ele vem
         it.pacoteDaComanda = pc.uid;
@@ -1567,7 +1569,7 @@ function bancada_salvarComanda(d, m) {
     return { uid: i.uid, tipo: String(i.tipo || ''), id: String(i.tipo === 'vale' ? 'vale' : i.id || ''), nome: String(i.nome || ''), qtd: i.qtd, profissional: i.profissional,
       atendimentoId: i.atendimentoId, valorManual: i.valorManual, pago: !!i.pago, data: i.data, descontoTipo: i.descontoTipo, descontoValor: i.descontoValor,
       motivoDesconto: i.motivoDesconto, obs: i.obs, vale: i.tipo === 'vale' ? i.vale || i.dadosVale : undefined, usarPacote: !!i.usarPacote,
-      semPacoteDaComanda: !!i.semPacoteDaComanda };
+      semPacoteDaComanda: !!i.semPacoteDaComanda, paraDepois: !!i.paraDepois };
   }).filter(function (i) { return i.id; });
   var trava = LockService.getScriptLock();
   esperarTrava(trava, 20000);
@@ -1884,8 +1886,8 @@ function bancada_fecharComanda(d, m) {
         if (at && (at.status === 'cancelado' || at.status === 'falta')) {
           throw new Error('O atendimento de ' + it.nome + ' (' + dataTexto(at.data).split('-').reverse().join('/') + ') está como ' + (at.status === 'falta' ? 'falta' : 'cancelado') + ': tire o item da comanda.');
         }
-      } else if (it.tipo === 'servico' && !it.profissional) {
-        throw new Error('Escolha quem fez ' + it.nome + ' (comissão e produtos usados dependem disso).');
+      } else if (it.tipo === 'servico' && !it.profissional && !it.paraDepois) {
+        throw new Error('Escolha quem fez ' + it.nome + ' (comissão e produtos usados dependem disso), ou toque em "Só comprando" se a pessoa vai fazer depois.');
       }
     });
     var total = dinheiro(calc.reduce(function (s, i) { return s + i.total; }, 0));
@@ -2015,7 +2017,8 @@ function bancada_fecharComanda(d, m) {
         profissional: it.profissional, bandeira: bandeiras, permuta: permutaUsada, permuta_com: permutaUsada ? permuta.com : '' });
       SpreadsheetApp.flush();
       var creditoId = concluirPagamento(linhaPagamento(nsu), { metodo: metodo, parcelas: parcelas, valor_pago: valorLinha, inicio: it.data || hoje,
-        origemCredito: 'comanda', observacao: obsPag, semCredito: it.tipo === 'produto' || it.tipo === 'vale' });
+        // serviço feito agora, sem horário na agenda: não deixa crédito (antes sobrava 1 sessão de graça); "só comprando" deixa a sessão para agendar
+        origemCredito: 'comanda', observacao: obsPag, semCredito: it.tipo === 'produto' || it.tipo === 'vale' || (it.tipo === 'servico' && !a && !it.paraDepois) });
       if (it.tipo === 'pacote' && creditoId) creditosNaComanda[it.uid] = creditoId;
       // aula avulsa paga aqui: quita a aula reservada para pagar depois
       if (it.tipo === 'plano' && creditoId) ligarAulaAPagar(cm.cpf, it.id, creditoId, aulasLigadas);
@@ -2040,6 +2043,8 @@ function bancada_fecharComanda(d, m) {
           var a3 = lerAba('Atendimentos').filter(function (y) { return y.id === a.id; })[0];
           comissaoDoAtendimento(a3, true);
           aplicarConsumo(a3.servico_id, 'atend:' + a3.id, a3.nome, true, m.email);
+        } else if (it.paraDepois) {
+          // só comprando: a sessão fica no crédito da pessoa; comissão e produtos usados quando for feita (agenda → "Usar o pacote")
         } else {
           // serviço feito na hora, sem agendamento (a profissional é obrigatória, conferida acima)
           gravarComissao({ ref: cm.id + '-' + idx, data: hoje, profissional: it.profissional, origem: 'comanda', item: it.nome + ' · ' + cm.nome, base: dinheiro(it.total * fatorComanda + valeDoItem * fatorDoVale(it.vale)),
@@ -2232,4 +2237,38 @@ function verRecibo(d) {
   if (!r) throw new Error('Recibo não encontrado. Fale com a Casa Âmbar pelo WhatsApp.');
   if (r.situacao !== 'pago') throw new Error('Este recibo não vale mais (a venda foi corrigida ou cancelada). Fale com a Casa Âmbar pelo WhatsApp.');
   return reciboPublico(r, false);
+}
+
+// Conserto (uma vez, dez/2026): serviço feito na hora pela comanda (sem horário na agenda) deixava um crédito de 1 sessão sobrando,
+// que podia ser usado de novo sem pagar. Desativa só os que ainda não foram usados.
+function repararCreditosDeServicoNaHora() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('REPARO_SERVICO_NA_HORA') === '1') return 0;
+  var n = 0;
+  try {
+    var ligados = {}, usos = {};
+    lerAba('Atendimentos').forEach(function (a) {
+      if (a.order_nsu) ligados[String(a.order_nsu)] = 1;
+      if (a.credito_id && a.status !== 'cancelado') usos[String(a.credito_id)] = 1;
+    });
+    var comandas = {};
+    lerAba('Comandas').forEach(function (c) { if (c.id) comandas[String(c.id)] = c; });
+    var mc = mapaCreditos();
+    lerAba('Pagamentos').forEach(function (pg) {
+      if (pg.status !== 'pago' || !pg.comanda || pg.tipo_item !== 'servico' || ligados[String(pg.order_nsu)]) return;
+      var cm = comandas[String(pg.comanda)];
+      if (!cm || cm.status !== 'fechada') return;
+      var feitoNaHora = parseJson(cm.itens, []).some(function (i) {
+        return i && i.tipo === 'servico' && String(i.id) === String(pg.plano_id) && !i.atendimentoId && !i.pago && !i.pacote && !i.pacoteDaComanda && !i.paraDepois && i.profissional;
+      });
+      if (!feitoNaHora) return;
+      var c = mc['C' + String(pg.order_nsu).slice(1)];
+      if (!c || String(c.ativo).toUpperCase() === 'NÃO' || usos[String(c.id)]) return;
+      atualizarLinha('Creditos', c._linha, { ativo: 'NÃO' });
+      n++;
+    });
+    props.setProperty('REPARO_SERVICO_NA_HORA', '1');
+    if (n) Logger.log('créditos de serviço feito na hora desativados: ' + n);
+  } catch (e) { Logger.log('reparo serviço na hora: ' + e.message); }
+  return n;
 }
