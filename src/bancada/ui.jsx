@@ -97,7 +97,9 @@ export function LinhasDePagamento({ linhas, aoMudar, total, formas = METODOS, mi
 // tudo, o resto vai na forma escolhida. itemId (serviço/plano) permite conferir o saldo antes de salvar.
 // "Dividir em mais de uma forma": p.formas = linhas (a venda é uma só, com as partes).
 export const PAGAMENTO_INICIAL = { metodo: 'Pix', bandeira: '', codigo: '', resto: 'Pix' };
-export const faltaPagamento = (p) => (p.formas ? !resumoLinhas(p.formas).ok : p.metodo === 'Vale-presente' ? !p.codigo.trim() : faltaBandeira(p.metodo, p.bandeira));
+const letrasDoParceiro = (t) => String(t || '').replace(/[^A-Za-zÀ-ÿ0-9]/g, '').length;
+export const faltaPagamento = (p) => (p.formas ? !resumoLinhas(p.formas).ok : p.metodo === 'Vale-presente' ? !p.codigo.trim()
+  : p.metodo === 'Permuta' ? letrasDoParceiro(p.parceiro) < 3 : faltaBandeira(p.metodo, p.bandeira));
 
 // parcelas: mostra "Parcelas" no cartão de crédito / link (combo parcelado)
 export function CamposPagamento({ metodos, p, aoMudar, rotulo = 'Recebido por', itemId, cpf, data, parcelas, semDividir }) {
@@ -106,7 +108,8 @@ export function CamposPagamento({ metodos, p, aoMudar, rotulo = 'Recebido por', 
   const [erro, setErro] = useState('');
   const vale = p.metodo === 'Vale-presente';
   const formas = metodos.includes('Vale-presente') ? metodos : [...metodos, 'Vale-presente'];
-  const formasResto = metodos.filter((m) => m !== 'Vale-presente' && m !== 'Cortesia');
+  const formasResto = metodos.filter((m) => m !== 'Vale-presente' && m !== 'Cortesia' && m !== 'Permuta');
+  const semCaixa = p.metodo === 'Cortesia' || p.metodo === 'Permuta';
   const mudar = (mud) => { aoMudar({ ...p, ...mud }); if ('codigo' in mud || 'metodo' in mud) { setConferido(null); setErro(''); } };
   async function conferir() {
     setErro('');
@@ -131,6 +134,12 @@ export function CamposPagamento({ metodos, p, aoMudar, rotulo = 'Recebido por', 
     <div className="b-pagar">
       <label className="b-campo"><span className="rotulo">{rotulo}</span>
         <select value={p.metodo} onChange={(e) => mudar({ metodo: e.target.value })}>{formas.map((m) => <option key={m}>{m}</option>)}</select></label>
+      {p.metodo === 'Permuta' && (
+        <label className="b-campo" style={{ gridColumn: "1 / -1" }}><span className="rotulo">Permuta com quem</span>
+          <input value={p.parceiro || ''} maxLength={80} onChange={(e) => mudar({ parceiro: e.target.value })} placeholder="Ex.: @perfil da influenciadora" autoComplete="off" />
+          <small className="b-suave">Não entra no caixa; a comissão sai sobre o valor cheio.</small></label>
+      )}
+      {p.metodo === 'Cortesia' && <p className="b-suave">Sem cobrança: nada entra no caixa.</p>}
       {vale && (
         <label className="b-campo b-pagar__codigo">
           <span className="rotulo">Código do vale-presente</span>
@@ -153,7 +162,7 @@ export function CamposPagamento({ metodos, p, aoMudar, rotulo = 'Recebido por', 
         <label className="b-campo"><span className="rotulo">Parcelas</span>
           <select value={p.parcelas || 1} onChange={(e) => mudar({ parcelas: Number(e.target.value) })}>{Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}x</option>)}</select></label>
       )}
-      {!vale && !semDividir && (
+      {!vale && !semCaixa && !semDividir && (
         <button type="button" className="link-acao" onClick={() => mudar({ formas: [{ ...LINHA_PAGAMENTO, metodo: p.metodo, bandeira: p.bandeira || '', parcelas: p.parcelas || 1 }, { ...LINHA_PAGAMENTO, metodo: p.metodo === 'Pix' ? 'Dinheiro' : 'Pix' }] })}>
           Dividir em mais de uma forma
         </button>

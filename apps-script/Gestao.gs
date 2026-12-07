@@ -394,7 +394,8 @@ function sincronizarComissoesAulas(de, ate) {
     var pagos = {};
     var memoFatores = {};
     lerAba('Pagamentos').forEach(function (p) {
-      if (p.status === 'pago') pagos['C' + String(p.order_nsu).slice(1)] = dinheiro((numero(p.valor) + numero(p.vale_usado)) * fatorDoPagamento(p, memoFatores));
+      // permuta: a Casa assumiu o valor, a comissão segue sobre o valor cheio
+      if (p.status === 'pago') pagos['C' + String(p.order_nsu).slice(1)] = dinheiro((numero(p.valor) + numero(p.vale_usado) + numero(p.permuta)) * fatorDoPagamento(p, memoFatores));
     });
     var wellhub = valorWellhubCheckin();
     lerAba('Reservas').forEach(function (r) {
@@ -803,6 +804,7 @@ function formasDasVendas(pags) {
     if (p.comanda) { comandas[String(p.comanda)] = 1; return; }
     var div = partesDoPagamento(p);
     if (div) { div.forEach(function (x) { soma(x.metodo, x.valor); }); return; }
+    if (String(p.metodo) === 'Permuta') return; // aula recebida em permuta: fica em "Permutas do dia", não no caixa
     soma(String(p.metodo || 'não informado'), numero(p.valor));
   });
   if (Object.keys(comandas).length) {
@@ -825,6 +827,7 @@ function partesRecebidas(pags) {
     var site = String(p.origem || 'site') === 'site';
     var div = partesDoPagamento(p);
     if (div) { div.forEach(function (x) { x.dia = dia; x.site = site; partes.push(x); }); return; }
+    if (String(p.metodo) === 'Permuta') return; // aula em permuta: nada recebido, sem taxa
     // pagamento pelo site (checkout da InfinitePay): cartão é cobrado como link
     var metodo = String(p.metodo || 'não informado');
     if (metodo === 'Cartão' && String(p.origem || 'site') !== 'balcão') metodo = 'Link InfinitePay';
@@ -2145,7 +2148,7 @@ function montarRecibo(ref) {
   }
   var situacao = grupo.every(function (p) { return p.status === 'pago'; }) ? 'pago' : String(pg.status);
   var itens2 = grupo.map(function (p) {
-    var pago = dinheiro(numero(p.valor) + numero(p.vale_usado));
+    var pago = dinheiro(numero(p.valor) + numero(p.vale_usado) + numero(p.permuta));
     var orig = numero(p.valor_original) > 0 ? dinheiro(p.valor_original) : pago;
     var bonus = Number(p.bonus_aulas) || 0;
     return { nome: String(p.descricao || '') + (bonus ? ' + ' + bonus + (bonus === 1 ? ' aula' : ' aulas') + ' de presente' : ''), qtd: 1, preco: orig,
@@ -2157,6 +2160,7 @@ function montarRecibo(ref) {
     if (partes) partes.forEach(function (x) { formas.push({ forma: formaRecibo(x), valor: dinheiro(x.valor) }); });
     else if (numero(p.valor) > 0) formas.push({ forma: formaRecibo(p) || 'Pagamento', valor: dinheiro(p.valor) });
     if (numero(p.vale_usado) > 0) formas.push({ forma: 'Vale-presente', valor: dinheiro(p.vale_usado) });
+    if (numero(p.permuta) > 0) formas.push({ forma: 'Permuta', valor: dinheiro(p.permuta) });
   });
   // várias linhas da mesma forma (venda com vários itens): soma numa linha
   var juntas = {};

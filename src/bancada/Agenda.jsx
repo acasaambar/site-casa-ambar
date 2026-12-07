@@ -389,6 +389,8 @@ const FORMAS = [
   ['cortesia', 'Cortesia', 'aula grátis, sem descontar'],
 ];
 const METODOS = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito'];
+// aula avulsa: também em permuta (a Casa assume em troca de divulgação; não entra no caixa, a comissão sai sobre o valor cheio)
+const METODOS_AULA = [...METODOS, 'Permuta'];
 
 // lista de espera dentro da aula: quem espera, aviso por WhatsApp, agendar quando abrir vaga
 function EsperaDaAula({ aula, aoAgendar, aoPor, aoMudar }) {
@@ -469,9 +471,9 @@ function ReceberAula({ reserva, aula, aoFechar, aoReceber }) {
     <Modal rotulo={`${aula.modalidade} · ${hora(aula.hora)} · ${reserva.nome}`} titulo="Receber a aula" aoFechar={aoFechar}>
       <div className="b-form">
         <Aviso acao={<Ajuda titulo="Receber a aula">Aula avulsa reservada para pagar depois. Se for pagar junto com outras coisas, abra uma comanda e inclua a aula avulsa: ela quita esta reserva.</Ajuda>}>
-          A venda entra em Vendas e no caixa de hoje.
+          {pg.metodo === 'Cortesia' ? 'A aula fica como cortesia: nada entra no caixa.' : pg.metodo === 'Permuta' ? 'Fica em "Permutas do dia", fora do caixa.' : 'A venda entra em Vendas e no caixa de hoje.'}
         </Aviso>
-        <CamposPagamento metodos={METODOS} p={pg} aoMudar={setPg} />
+        <CamposPagamento metodos={[...METODOS, 'Cortesia', 'Permuta']} p={pg} aoMudar={setPg} />
         <Erro>{erro}</Erro>
         <button type="button" className="botao botao--cheio" disabled={enviando || faltaPagamento(pg)} onClick={confirmar}>{enviando ? 'Recebendo…' : 'Receber'}</button>
       </div>
@@ -566,7 +568,7 @@ function Agendar({ aula, aoFechar, aoAgendar }) {
                 </label>
               ))}
             </fieldset>
-            {forma === 'avulsa' && <CamposPagamento metodos={METODOS} p={pg} aoMudar={setPg} />}
+            {forma === 'avulsa' && <CamposPagamento metodos={METODOS_AULA} p={pg} aoMudar={setPg} />}
           </Passo>
           {lotada && (
             <label className="b-check">

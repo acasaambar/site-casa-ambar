@@ -611,7 +611,7 @@ function bancada_agendar(d, m) {
       if (!avulsa) throw new Error('Não há aula avulsa de ' + aula.modalidade + ' no catálogo.');
       // aula de dia passado paga na hora: a venda entra no caixa do dia da aula (como no atendimento passado)
       var venda = registrarVenda(aluno, avulsa, { metodo: d.metodo, bandeira: d.bandeira, formas: d.formas, valor: d.valor, codigo: d.codigo, resto: d.resto, inicio: aula.data,
-        dataVenda: aula.data < hojeAg ? aula.data : '', obs: 'aula ' + aula.id }, m);
+        dataVenda: aula.data < hojeAg ? aula.data : '', obs: 'aula ' + aula.id, aceitaPermuta: true, parceiro: d.parceiro }, m);
       creditoId = venda.creditoId; descricao = avulsa.nome + ' · ' + venda.metodo;
     } else {
       throw new Error('Forma inválida.');
@@ -656,9 +656,17 @@ function bancada_receberAula(d, m) {
     if (String(r.credito_id) !== A_PAGAR) throw new Error('Esta aula já está paga.');
     var aluno = buscarAluno(normCpf(r.cpf));
     if (!aluno) throw new Error('Aluno não encontrado.');
+    // cortesia: a aula fica como as de cortesia marcadas na agenda (sem venda, nada no caixa)
+    if (d.metodo === 'Cortesia') {
+      atualizarLinha('Reservas', r._linha, { credito_id: 'CORTESIA' });
+      esquecerComissoesAulas();
+      registrar(m, 'recebeu aula', aluno.nome + ' · ' + r.aula_id + ' · Cortesia');
+      return { forma: 'Cortesia' };
+    }
     var avulsa = buscarPlano(String(r.modalidade).toLowerCase() + '-avulsa');
     if (!avulsa) throw new Error('Não há aula avulsa de ' + r.modalidade + ' no catálogo.');
-    var venda = registrarVenda(aluno, avulsa, { metodo: d.metodo, bandeira: d.bandeira, formas: d.formas, valor: d.valor, codigo: d.codigo, resto: d.resto, inicio: r.data, obs: 'aula ' + r.aula_id }, m);
+    var venda = registrarVenda(aluno, avulsa, { metodo: d.metodo, bandeira: d.bandeira, formas: d.formas, valor: d.valor, codigo: d.codigo, resto: d.resto, inicio: r.data, obs: 'aula ' + r.aula_id,
+      aceitaPermuta: true, parceiro: d.parceiro }, m);
     atualizarLinha('Reservas', r._linha, { credito_id: venda.creditoId });
     esquecerComissoesAulas();
     registrar(m, 'recebeu aula', aluno.nome + ' · ' + r.aula_id + ' · ' + venda.metodo);
@@ -1185,9 +1193,19 @@ function conferirVendaRepetida(cpf, itens, dia, membro, ignorar) {
 // Venda registrada pela recepção (já recebida: Pix, dinheiro, cartão na maquininha...)
 function registrarVenda(aluno, plano, o, membro) {
   var metodos = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Cortesia', 'Vale-presente', 'Link InfinitePay', 'Link Rede'];
+  // permuta (a Casa assume em troca de divulgação): só onde a tela oferece (receber a aula, aula avulsa já paga); na comanda há a própria
+  if (o.aceitaPermuta) metodos = metodos.concat('Permuta');
   var metodo = metodos.indexOf(o.metodo) >= 0 ? o.metodo : '';
   if (!metodo) throw new Error('Escolha como foi pago.');
   if (!plano) throw new Error('Item de venda não encontrado.');
+  var parceiro = '';
+  if (metodo === 'Permuta') {
+    if (Array.isArray(o.formas) && o.formas.length > 1) throw new Error('Permuta não se divide em formas de pagamento.');
+    if (codigoLimpo(o.codigo)) throw new Error('Permuta não combina com cupom ou vale-presente.');
+    if (o.parceiro != null && typeof o.parceiro !== 'string') throw new Error('Permuta: diga com quem foi combinada.');
+    parceiro = String(o.parceiro || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (parceiro.replace(/[^A-Za-zÀ-ÿ0-9]/g, '').length < 3) throw new Error('Permuta: diga com quem foi combinada (influenciador, parceiro…).');
+  }
   // pago com vale-presente: o código é obrigatório; se o vale não cobre tudo, o resto vai na forma escolhida em o.resto
   var comVale = metodo === 'Vale-presente';
   if (comVale && !acharVale(o.codigo)) throw new Error('Vale-presente não encontrado. Confira o código.');
@@ -1197,7 +1215,7 @@ function registrarVenda(aluno, plano, o, membro) {
   var promocao = calc.promocao;
   var desconto = calc.desconto;
   if (comVale && valor > 0.009) {
-    var resto = metodos.indexOf(o.resto) >= 0 && o.resto !== 'Cortesia' && o.resto !== 'Vale-presente' ? o.resto : '';
+    var resto = metodos.indexOf(o.resto) >= 0 && o.resto !== 'Cortesia' && o.resto !== 'Vale-presente' && o.resto !== 'Permuta' ? o.resto : '';
     if (!resto) throw new Error('O vale cobre ' + brl(calc.valeUsado) + '. Escolha como será pago o resto (' + brl(valor) + ').');
     metodo = resto;
   }
@@ -1209,6 +1227,7 @@ function registrarVenda(aluno, plano, o, membro) {
     if (valor !== calc.valorFinal) promocao = '';
   }
   if (metodo === 'Cortesia') { desconto = plano.preco; valor = 0; }
+  if (metodo === 'Permuta' && !(valor > 0.009)) throw new Error('Permuta precisa de um valor maior que zero (é o valor da aula que a Casa assume).');
   // pago de mais de um jeito (ex.: metade no débito, metade no dinheiro): uma venda só, com as partes
   var divisao = null, parcelasVenda = Number(o.parcelas) || 1;
   if (Array.isArray(o.formas) && o.formas.length > 1) {
@@ -1222,12 +1241,16 @@ function registrarVenda(aluno, plano, o, membro) {
   var repetida = conferirVendaRepetida(cpf, [{ id: plano.id, nome: plano.nome, total: dinheiro(valor + numero(calc.valeUsado)) }],
     pagoEm ? pagoEm.slice(0, 10) : hojeTexto(), membro, { nsus: o.nsusDoPedido || {} });
   if (o.soConferir) return null;
-  var obsVenda = ((repetida ? 'Repetida de propósito (' + repetida + '). ' : '') + String(o.obs || '')).slice(0, 300);
+  // permuta: a venda conta como paga pelo valor cheio (comissão), mas nada entra no caixa (valor 0, a parte fica em `permuta`)
+  var permutaValor = 0;
+  if (metodo === 'Permuta') { permutaValor = valor; valor = 0; }
+  var obsVenda = ((repetida ? 'Repetida de propósito (' + repetida + '). ' : '') + (parceiro ? 'Permuta com ' + parceiro + '. ' : '') + String(o.obs || '')).slice(0, 300);
   var nsu = novoNsu('B');
   adicionarLinha('Pagamentos', { order_nsu: nsu, cpf: cpf, nome: aluno.nome, plano_id: plano.id, descricao: plano.nome, valor: valor, status: 'pendente',
     criado_em: agoraTexto(), valor_original: plano.preco, desconto: desconto, cupom: calc.cupom, vale: calc.vale, vale_usado: calc.valeUsado,
     origem: 'balcão', registrado_por: membro.email, observacao: obsVenda, promocao: promocao, tipo_item: plano.tipo === 'servico' || plano.tipo === 'pacote' ? plano.tipo : 'plano',
-    bandeira: bandeira, formas: divisao && divisao.formas.length ? JSON.stringify(divisao.formas) : '' });
+    bandeira: bandeira, formas: divisao && divisao.formas.length ? JSON.stringify(divisao.formas) : '',
+    permuta: permutaValor || '', permuta_com: parceiro });
   SpreadsheetApp.flush();
   var inicioC = /^\d{4}-\d{2}-\d{2}$/.test(String(o.inicio)) ? o.inicio : hojeTexto();
   var creditoId = concluirPagamento(linhaPagamento(nsu), { metodo: metodo, parcelas: parcelasVenda, valor_pago: valor, inicio: inicioC,
