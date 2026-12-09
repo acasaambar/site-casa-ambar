@@ -578,9 +578,11 @@ export function AlunoDetalhe() {
               {a.ficha ? <FichaConteudo f={a.ficha} /> : <Vazio titulo="Ficha não preenchida">Ela é pedida na primeira reserva ou plano pelo site (também dá para preencher em Ficha de saúde).</Vazio>}
             </Secao>
           </section>
-          {a.contratos?.length > 0 && (
-            <section className="b-cartao cl-cartao" aria-label="Contratos assinados">
-              <Secao titulo="Contratos assinados" acoes={<Tag>{a.contratos.length}</Tag>}>
+          <section className="b-cartao cl-cartao" aria-label="Contratos assinados">
+            <Secao titulo="Contratos assinados" acoes={a.contratos?.length > 0 && <Tag>{a.contratos.length}</Tag>}>
+              {!a.contratos?.length ? (
+                <Vazio titulo="Nenhum contrato assinado">O contrato é assinado pelo site ao contratar plano mensal ou trimestral de Yoga ou Pilates. Aula avulsa e pacote de aulas não pedem contrato.</Vazio>
+              ) : (
                 <ul className="cl-contratos">
                   {a.contratos.map((c) => (
                     <li key={c.id}>
@@ -592,14 +594,14 @@ export function AlunoDetalhe() {
                       </div>
                       <div className="cl-contratos__links">
                         {c.pdf && <a className="botao botao--linha botao--p" href={c.pdf} target="_blank" rel="noreferrer">Abrir PDF</a>}
-                        {c.assinatura && <a className="botao botao--fantasma botao--p" href={c.assinatura} target="_blank" rel="noreferrer">Ver assinatura</a>}
+                        {c.assinatura && <a className="botao botao--linha botao--p" href={c.assinatura} target="_blank" rel="noreferrer">Ver assinatura</a>}
                       </div>
                     </li>
                   ))}
                 </ul>
-              </Secao>
-            </section>
-          )}
+              )}
+            </Secao>
+          </section>
         </>
       )}
 
