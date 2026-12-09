@@ -8,7 +8,8 @@ import { rolagemSuave } from '../lib/movimento.js';
 // Contrato do plano mensal ou trimestral: a pessoa lê, marca "li e concordo" e digita o nome completo (aceite eletrônico).
 // O texto vem do servidor (Contrato.gs), já com os dados dela e do plano: aqui só aparece e é assinado.
 // dados = resposta de contratoDoPlano ({ titulo, versao, texto: [linhas], nomeCadastro })
-export default function Contrato({ plano, dados, aoAssinar, aoVoltar }) {
+// salvar (opcional): link de assinatura mandado pela recepção (contratação no balcão, sem login). Recebe { nome, imagem, assinatura, dispositivo }.
+export default function Contrato({ plano, dados, aoAssinar, aoVoltar, salvar }) {
   const { token } = useAuth();
   const [aceito, setAceito] = useState(false);
   const [nome, setNome] = useState('');
@@ -40,8 +41,9 @@ export default function Contrato({ plano, dados, aoAssinar, aoVoltar }) {
     setAssinaturaFalta(false);
     setEnviando(true);
     try {
-      await api.assinarContrato(token, plano.id, nome.trim(), true, typeof navigator === 'undefined' ? '' : navigator.userAgent, imagem, desenho);
-      aoAssinar();
+      const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+      const r = salvar ? await salvar({ nome: nome.trim(), imagem, assinatura: desenho, dispositivo: ua }) : await api.assinarContrato(token, plano.id, nome.trim(), true, ua, imagem, desenho);
+      aoAssinar(r);
     } catch (err) {
       setErro(err.message);
       setErroCampo('');
@@ -55,9 +57,9 @@ export default function Contrato({ plano, dados, aoAssinar, aoVoltar }) {
     <div className="contrato">
       <div className="app__topo">
         <div className="largura">
-          <span className="rotulo-espacado cor-caramelo">Antes de pagar</span>
+          <span className="rotulo-espacado cor-caramelo">{salvar ? 'Contrato do plano' : 'Antes de pagar'}</span>
           <h1 className="display-m">{dados.titulo || 'Contrato'}</h1>
-          <p className="ficha__intro">Leia com calma e assine para seguir ao pagamento: {plano.nome.replace(/ · trimestral$/, '')} · {plano.tipo === 'trimestral' ? 'trimestral' : 'mensal'}.</p>
+          <p className="ficha__intro">{salvar ? 'Leia com calma e assine no final' : 'Leia com calma e assine para seguir ao pagamento'}: {plano.nome.replace(/ · trimestral$/, '')} · {plano.tipo === 'trimestral' ? 'trimestral' : 'mensal'}.</p>
         </div>
       </div>
       <div className="largura app__corpo ficha">
@@ -92,12 +94,12 @@ export default function Contrato({ plano, dados, aoAssinar, aoVoltar }) {
             {aviso('nome')}
             <AssinaturaDesenhada aoMudar={(d) => { setDesenho(d); if (d) setAssinaturaFalta(false); }} desabilitado={enviando} invalida={assinaturaFalta} />
             {aviso('assinatura')}
-            <span className="dica-campo">A cópia assinada chega no seu e-mail assim que o pagamento do plano for confirmado.</span>
+            <span className="dica-campo">{salvar ? 'A cópia assinada chega no seu e-mail (se o plano ainda não foi pago, assim que o pagamento for confirmado).' : 'A cópia assinada chega no seu e-mail assim que o pagamento do plano for confirmado.'}</span>
           </fieldset>
           {erro && !erroCampo && <p className="erro erro--destaque" role="alert">{erro}</p>}
           <div className="ficha__botoes">
-            <button type="button" className="botao botao--linha" onClick={aoVoltar} disabled={enviando}>Voltar</button>
-            <button type="submit" className="botao botao--cheio" disabled={enviando}>{enviando ? 'Assinando…' : 'Assinar e continuar'}</button>
+            {aoVoltar && <button type="button" className="botao botao--linha" onClick={aoVoltar} disabled={enviando}>Voltar</button>}
+            <button type="submit" className="botao botao--cheio" disabled={enviando}>{enviando ? 'Assinando…' : salvar ? 'Assinar o contrato' : 'Assinar e continuar'}</button>
           </div>
         </form>
       </div>

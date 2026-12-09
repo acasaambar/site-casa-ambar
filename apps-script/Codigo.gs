@@ -313,6 +313,9 @@ var ABAS = {
   Contratos: ['id', 'cpf', 'nome', 'plano_id', 'plano', 'versao', 'hash', 'assinado_em', 'nome_digitado', 'dispositivo', 'pdf', 'order_nsu', 'imagem',
     // cópia por e-mail só depois do pagamento (enviado_em); pdf_id = arquivo no Drive; assinatura = desenho da pessoa (PNG no Drive)
     'enviado_em', 'pdf_id', 'assinatura'],
+  // ---- pedidos de assinatura pelo link (Assinaturas.gs): a recepção manda no WhatsApp; ficha de saúde e/ou contrato do plano ----
+  Assinaturas: ['id', 'criado_em', 'por', 'cpf', 'nome', 'ficha', 'plano_id', 'plano', 'order_nsu', 'expira_em', 'status', 'ficha_em', 'contrato_id',
+    'assinado_em', 'visto_em'],
   // ---- lista de espera (Espera.gs): aula lotada ou serviço sem horário ----
   Espera: ['id', 'criado_em', 'tipo', 'aula_id', 'servico_id', 'servico', 'profissional', 'data', 'periodo', 'cpf', 'nome', 'whatsapp', 'obs', 'status',
     'avisado_em', 'resolvido_em', 'criado_por', 'origem'],
@@ -520,6 +523,9 @@ function doPost(e) {
       responderConfirmacao: responderConfirmacao,
       // recibo de compra pelo link (enviado por WhatsApp ou e-mail)
       verRecibo: verRecibo,
+      // ficha de saúde e contrato assinados pelo link que a recepção manda no WhatsApp (Assinaturas.gs)
+      verAssinatura: verAssinatura,
+      assinarPeloLink: assinarPeloLink,
       // bancada (login da equipe)
       b_entrar: bancadaEntrar,
       b_esqueci: bancadaEsqueci,
@@ -1063,7 +1069,11 @@ function minhasReservas(d) {
 //  e um PDF na pasta do Drive "Casa Âmbar · Anamneses".
 // ============================================================
 function salvarAnamnese(d) {
-  var aluno = alunoDaSessao(d.token);
+  return gravarFicha(alunoDaSessao(d.token), d, 'site');
+}
+
+// grava a ficha de saúde de uma pessoa (site com login, ou link de assinatura enviado pela recepção: origem 'link')
+function gravarFicha(aluno, d, origem) {
   var f = d.ficha || {};
   var cpf = normCpf(aluno.cpf);
   limitarPorMinutos('ficha_' + cpf, 10, 60); // a ficha gera um PDF no Drive a cada envio
@@ -1075,7 +1085,7 @@ function salvarAnamnese(d) {
   if (!f.declaracao || !f.consentimento) throw new Error('É preciso marcar a declaração e o consentimento.');
   // assinatura: nome completo igual ao do cadastro + desenho no quadro (como o contrato)
   var desenho = null, nomeAssinado = '';
-  if (FICHA_ASSINADA_OBRIGATORIA) {
+  if (FICHA_ASSINADA_OBRIGATORIA || origem === 'link') {
     nomeAssinado = String(d.assinaturaNome == null ? '' : d.assinaturaNome).replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!nomeAssinado || semAcento(nomeAssinado) !== semAcento(aluno.nome)) throw new Error('Para assinar, digite seu nome completo exatamente como está no cadastro: ' + aluno.nome + '.');
     desenho = bytesDaAssinatura(d.assinatura);
@@ -1107,6 +1117,7 @@ function salvarAnamnese(d) {
     consentimento: 'SIM',
     assinada_em: desenho ? agoraTexto() : '',
     assinatura_nome: nomeAssinado,
+    _origem: origem,
   };
   for (var n = 1; n <= 7; n++) valores['parq_' + n] = f['parq_' + n] === 'sim' ? 'SIM' : 'NÃO';
 
@@ -1136,8 +1147,10 @@ function salvarAnamnese(d) {
 
 // Ficha já preenchida, no formato do formulário do site (para revisar e atualizar)
 function minhaFicha(d) {
-  var aluno = alunoDaSessao(d.token);
-  var cpf = normCpf(aluno.cpf);
+  return fichaParaFormulario(alunoDaSessao(d.token).cpf);
+}
+function fichaParaFormulario(cpf) {
+  cpf = normCpf(cpf);
   var f = lerAba('Anamneses').filter(function (x) { return normCpf(x.cpf) === cpf; })[0];
   if (!f) return null;
   var txt = function (v) { return String(v == null ? '' : v); };
@@ -1247,7 +1260,7 @@ function gerarPdfAnamnese(v, desenho) {
     '.assinada{margin-top:22px;border-top:1px solid #A6845E;padding-top:10px}.assinada p{margin:2px 0}.mini{color:#6B6F58;font-size:9px}' +
     '</style></head><body>' +
     '<div class="topo"><h1>CASA ÂMBAR</h1><div class="sub">FICHA DE SAÚDE · ANAMNESE</div></div>' +
-    '<p>Preenchida pelo aluno no site em ' + esc(v.preenchida_em) + '.</p>' +
+    '<p>' + (v._origem === 'link' ? 'Preenchida e assinada pela própria pessoa pelo link de assinatura enviado pela Casa Âmbar ao WhatsApp do cadastro, em ' : 'Preenchida pelo aluno no site em ') + esc(v.preenchida_em) + '.</p>' +
     '<h2>Aluno</h2><table>' + linhaInfo('Nome', v.nome) + linhaInfo('CPF', cpfFmt) + linhaInfo('Data de nascimento', v.data_nascimento) + linhaInfo('Plano de saúde', v.plano_saude) + '</table>' +
     '<h2>Contato de emergência</h2><table>' + linhaInfo('Nome', v.emergencia_nome) + linhaInfo('Parentesco', v.emergencia_parentesco) + linhaInfo('Telefone', tel) + '</table>' +
     '<h2>Questionário de prontidão para atividade física (PAR-Q)</h2><table>' + parq + '</table>' +
@@ -2106,7 +2119,7 @@ function abaSemDescartar(nome) {
 
 var FORMATO_TEXTO = { Avisos: 'A:I', Equipe: 'A:D', SessoesEquipe: 'A:B', Redefinicoes: 'A:D', Registro: 'A:D', Cupons: 'A:H', Vales: 'A:R',
   Servicos: 'A:D', Pacotes: 'A:C', Profissionais: 'A:F', Professoras: 'A:B', AnamnesesProf: 'A:B', Atendimentos: 'A:K', Produtos: 'A:F', MovEstoque: 'A:D', Comandas: 'A:G', Comissoes: 'A:F',
-  Despesas: 'A:D', Caixa: 'A:E', Folgas: 'A:F', Promocoes: 'A:E', Campanhas: 'A:G', FichasEstetica: 'A:B', Evolucoes: 'A:G', Substituicoes: 'A:E', Espera: 'A:J', Contratos: 'A:H' };
+  Despesas: 'A:D', Caixa: 'A:E', Folgas: 'A:F', Promocoes: 'A:E', Campanhas: 'A:G', FichasEstetica: 'A:B', Evolucoes: 'A:G', Substituicoes: 'A:E', Espera: 'A:J', Contratos: 'A:H', Assinaturas: 'A:I' };
 
 // Acrescenta no cabeçalho as colunas novas que uma aba antiga ainda não tem.
 // A conferência fica guardada por 6 h (muda sozinha quando o código ganha colunas novas).

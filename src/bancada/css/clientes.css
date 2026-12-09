@@ -474,3 +474,22 @@ button.pt-foto:hover { transform: translateY(-2px); box-shadow: var(--sombra-2);
 
 /* pagamento do site em aberto que parece já lançado no balcão */
 .cl-pag__dica { flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--b-terracota, #7E3717); text-align: right; }
+
+/* ---------- Assinatura pelo WhatsApp (aba Saúde, AssinaturaLink.jsx) ---------- */
+.as-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-2); }
+.as-lista li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px 16px; border-radius: var(--r-m); background: rgba(47, 56, 33, 0.04); }
+.as-lista__corpo { display: grid; gap: 4px; min-width: 0; justify-items: start; }
+.as-lista__corpo strong { font-size: 15px; }
+.as-lista__corpo strong::first-letter { text-transform: uppercase; }
+.as-lista__acoes { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.as-folha__intro { margin: 0; line-height: 1.5; }
+.as-opcoes { border: 0; margin: 0; padding: 0; display: grid; gap: 14px; }
+.as-opcoes legend { margin-bottom: 8px; }
+.as-opcoes .b-check small { color: var(--b-suave, #535647); font-size: 13px; }
+.as-dica { display: block; font-size: 13px; color: var(--b-suave, #535647); margin-top: 6px; line-height: 1.45; }
+.as-folha__msg { margin: 0; padding: 12px 14px; border-left: 3px solid var(--caramelo, #A6845E); background: rgba(166, 132, 94, 0.08); border-radius: 0 var(--r-m) var(--r-m) 0;
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
+@media (max-width: 720px) {
+  .as-lista li { grid-template-columns: minmax(0, 1fr); }
+  .as-lista__acoes { justify-content: flex-start; }
+}

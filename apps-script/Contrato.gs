@@ -167,7 +167,7 @@ function bytesDaAssinatura(dataUrl) {
   return { base64: m[1], bytes: bytes };
 }
 
-function gerarPdfContrato(c, linhas, aluno, assinatura) {
+function gerarPdfContrato(c, linhas, aluno, assinatura, origem) {
   var corpo = linhas.map(function (l) {
     return /^#\s/.test(l) ? '<h2>' + escHtml(l.replace(/^#\s+/, '')) + '</h2>' : '<p>' + escHtml(l) + '</p>';
   }).join('');
@@ -178,7 +178,7 @@ function gerarPdfContrato(c, linhas, aluno, assinatura) {
     '<div class="assin">' + (assinatura ? '<p><img src="data:image/png;base64,' + assinatura.base64 + '" width="260" alt="Assinatura"></p>' : '') + '<p><strong>Assinado eletronicamente</strong> por ' + escHtml(c.nome_digitado) + ' (CPF ' + escHtml(normCpf(aluno.cpf).replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')) + ')</p>' +
     '<p>em ' + escHtml(String(c.assinado_em)) + ' (horário de Fortaleza) · contrato versão ' + escHtml(CONTRATO_VERSAO) + ' · plano ' + escHtml(c.plano) + '</p>' +
     '<p class="mini">Impressão digital do texto (SHA-256): ' + escHtml(c.hash) + '</p>' +
-    '<p class="mini">Aceite dado na área do aluno do site da Casa Âmbar, com login por CPF e senha da própria pessoa.</p></div></body></html>';
+    '<p class="mini">' + (origem === 'link' ? 'Aceite dado pela própria pessoa no link de assinatura enviado pela Casa Âmbar ao WhatsApp do cadastro (contratação no balcão).' : 'Aceite dado na área do aluno do site da Casa Âmbar, com login por CPF e senha da própria pessoa.') + '</p></div></body></html>';
   var nome = 'Contrato · ' + aluno.nome + ' · ' + c.plano_id + ' · ' + c.id + '.pdf';
   var pdf = Utilities.newBlob(html, 'text/html', 'contrato.html').getAs('application/pdf').setName(nome);
   var arq = pastaContratos().createFile(pdf);
@@ -188,10 +188,15 @@ function gerarPdfContrato(c, linhas, aluno, assinatura) {
 // site: assinar o contrato do plano escolhido
 function assinarContrato(d) {
   var aluno = alunoDaSessao(d.token);
-  var cpf = normCpf(aluno.cpf);
   if (!CONTRATO_PRONTO) throw new Error('O contrato ainda não está disponível. Fale com a recepção.');
   var plano = buscarPlano(String(d.planoId || ''));
   if (!planoExigeContrato(plano)) throw new Error('Este plano não precisa de contrato.');
+  return gravarContrato(aluno, plano, d, 'site');
+}
+
+// grava o aceite (site com login, ou link de assinatura enviado pela recepção: origem 'link', contratação no balcão)
+function gravarContrato(aluno, plano, d, origem) {
+  var cpf = normCpf(aluno.cpf);
   exigirFichaAssinada(cpf, 'assinar o contrato');
   if (d.aceito !== true) throw new Error('Marque que leu e concorda com o contrato.');
   var imagem = d.imagem === 'sim' || d.imagem === 'nao' ? d.imagem : '';
@@ -201,21 +206,22 @@ function assinarContrato(d) {
   var desenho = bytesDaAssinatura(d.assinatura);
   limitarPorMinutos('contrato_' + cpf, 10, 60);
   var linhas = contratoParaPlano(aluno, plano, imagem);
-  var existente = aceiteDisponivel(cpf, plano);
+  // site: aceite ainda não usado do mesmo plano vale (pedido refeito). Link do balcão: sempre um aceite novo (a compra já foi feita)
+  var existente = origem === 'site' ? aceiteDisponivel(cpf, plano) : null;
   if (existente) return { assinado: true, id: String(existente.id), versao: CONTRATO_VERSAO };
   var c = { id: novoId('CT'), cpf: cpf, nome: aluno.nome, plano_id: plano.id, plano: plano.nome, versao: CONTRATO_VERSAO, hash: hashContrato(linhas),
-    assinado_em: agoraTexto(), nome_digitado: String(d.nome).replace(/\s+/g, ' ').trim().slice(0, 120), dispositivo: String(d.dispositivo || '').slice(0, 160), pdf: '', order_nsu: '', imagem: imagem === 'sim' ? 'autoriza' : 'não autoriza' };
+    assinado_em: agoraTexto(), nome_digitado: String(d.nome).replace(/\s+/g, ' ').trim().slice(0, 120), dispositivo: ((origem === 'link' ? 'link do WhatsApp · ' : '') + String(d.dispositivo || '')).slice(0, 160), pdf: '', order_nsu: '', imagem: imagem === 'sim' ? 'autoriza' : 'não autoriza' };
   var pdf = null;
   // desenho da assinatura guardado como imagem na pasta privada (e também dentro do PDF)
   try {
     var png = pastaContratos().createFile(Utilities.newBlob(desenho.bytes, 'image/png', 'Assinatura · ' + aluno.nome + ' · ' + c.id + '.png'));
     c.assinatura = png.getUrl();
   } catch (e) { Logger.log('assinatura do contrato: ' + e.message); c.assinatura = 'erro ao guardar o desenho'; }
-  try { pdf = gerarPdfContrato(c, linhas, aluno, desenho); c.pdf = pdf.url; c.pdf_id = pdf.id; } catch (e) { Logger.log('PDF do contrato: ' + e.message); c.pdf = 'erro ao gerar o PDF'; }
+  try { pdf = gerarPdfContrato(c, linhas, aluno, desenho, origem); c.pdf = pdf.url; c.pdf_id = pdf.id; } catch (e) { Logger.log('PDF do contrato: ' + e.message); c.pdf = 'erro ao gerar o PDF'; }
   var trava = LockService.getScriptLock();
   esperarTrava(trava, 15000);
   try {
-    var ja = aceiteDisponivel(cpf, plano);
+    var ja = origem === 'site' ? aceiteDisponivel(cpf, plano) : null;
     if (ja) return { assinado: true, id: String(ja.id), versao: CONTRATO_VERSAO };
     adicionarLinha('Contratos', c);
   } finally {

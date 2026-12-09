@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import './css/clientes.css';
 import { BotaoRecibo } from './Recibo.jsx';
+import { AssinaturaPeloLink } from './AssinaturaLink.jsx';
 import { useBancada, pode } from './sessao.jsx';
 import { lembrar, guardarNaMemoria } from './memoria.js';
 import { Segmento, useDados, Alertas, CampoBandeira, faltaBandeira, LinhasDePagamento, LINHA_PAGAMENTO, resumoLinhas, Erro, Cabecalho, Tag, Modal, BotaoAcao, Vazio, Abas, BuscaAluno, STATUS_RESERVA, Aviso, Ajuda, Secao, Esqueleto, Kpi, MenuMais, MESES, cpfFmt, telFmt, dataBR, dataCurta, hora, real,
@@ -407,7 +408,7 @@ export function AlunoDetalhe() {
   const { dados: a, erro, carregando, recarregar, setDados } = useDados('aluno', { cpf });
   const [excluir, setExcluir] = useState(false);
   // o sino de avisos abre direto em Pagamentos (pagamento do site para conferir)
-  const [aba, setAba] = useState(() => (local.state?.aba === 'pagamentos' ? 'pagamentos' : 'resumo'));
+  const [aba, setAba] = useState(() => (['pagamentos', 'saude'].includes(local.state?.aba) ? local.state.aba : 'resumo'));
   const [editar, setEditar] = useState(false);
   const [vender, setVender] = useState(false);
   const [vale, setVale] = useState(false);
@@ -573,15 +574,16 @@ export function AlunoDetalhe() {
 
       {aba === 'saude' && (
         <>
+          {pode(membro, 'admin', 'recepcao') && <AssinaturaPeloLink a={a} aoMudar={recarregar} />}
           <section className="b-cartao cl-cartao">
             <Secao titulo="Ficha de saúde">
-              {a.ficha ? <FichaConteudo f={a.ficha} /> : <Vazio titulo="Ficha não preenchida">Ela é pedida na primeira reserva ou plano pelo site (também dá para preencher em Ficha de saúde).</Vazio>}
+              {a.ficha ? <FichaConteudo f={a.ficha} /> : <Vazio titulo="Ficha não preenchida">Ela é pedida na primeira reserva ou plano pelo site. Contratou no balcão? Use “Pedir assinatura” acima.</Vazio>}
             </Secao>
           </section>
           <section className="b-cartao cl-cartao" aria-label="Contratos assinados">
             <Secao titulo="Contratos assinados" acoes={a.contratos?.length > 0 && <Tag>{a.contratos.length}</Tag>}>
               {!a.contratos?.length ? (
-                <Vazio titulo="Nenhum contrato assinado">O contrato é assinado pelo site ao contratar plano mensal ou trimestral de Yoga ou Pilates. Aula avulsa e pacote de aulas não pedem contrato.</Vazio>
+                <Vazio titulo="Nenhum contrato assinado">O contrato é assinado pelo site ao contratar plano mensal ou trimestral de Yoga ou Pilates, ou pelo link do WhatsApp (contratação no balcão). Aula avulsa e pacote de aulas não pedem contrato.</Vazio>
               ) : (
                 <ul className="cl-contratos">
                   {a.contratos.map((c) => (

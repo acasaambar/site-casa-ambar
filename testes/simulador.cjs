@@ -94,6 +94,9 @@ function criar(arquivos) {
   };
   vm.createContext(ctx);
   if (noContexto) vm.runInContext(noContexto, ctx);
+  // Assinaturas.gs (link de assinatura, dez/2026) entra junto do Contrato.gs: a ficha do cliente na bancada usa as duas
+  const comContrato = arquivos.find((a) => /Contrato\.gs$/.test(a));
+  if (comContrato && !arquivos.some((a) => /Assinaturas\.gs$/.test(a))) arquivos = arquivos.concat(comContrato.replace(/Contrato\.gs$/, 'Assinaturas.gs'));
   for (const a of arquivos) vm.runInContext(fs.readFileSync(a, 'utf8'), ctx, { filename: a });
   // o contrato dos planos (Contrato.gs) já vem ligado; os testes antigos compram plano sem assinar: ligam à mão quando querem testá-lo
   if (ctx.CONTRATO_PRONTO !== undefined) ctx.CONTRATO_PRONTO = false;

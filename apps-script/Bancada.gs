@@ -85,6 +85,9 @@ var PERMISSOES = {
   b_excluirAnamneseProf: ['admin', 'recepcao', 'professora'],
   b_comandasCliente: ['admin', 'recepcao', 'professora'],
   b_recibo: ['admin', 'recepcao'],
+  // ficha de saúde e contrato assinados pelo link do WhatsApp (Assinaturas.gs)
+  b_pedirAssinatura: ['admin', 'recepcao'],
+  b_cancelarAssinatura: ['admin', 'recepcao'],
   b_enviarRecibo: ['admin', 'recepcao'],
   b_importarClientes: ['admin'],
   // comandas e caixa
@@ -884,6 +887,9 @@ function bancada_aluno(d, m) {
   r.alertaFixo = String(a.alerta || '');
   r.alertas = alertasDe(cpf);
   r.contratos = contratosPublicos(cpf);
+  // links de assinatura mandados pelo WhatsApp e o plano pago no balcão que ainda está sem contrato (sugestão do pedido)
+  r.assinaturasLink = pedidosAssinaturaDe(cpf);
+  r.contratoPendente = contratoPendenteDe(cpf);
   r.marketing = String(a.marketing).toUpperCase() !== 'NÃO';
   r.fichaEstetica = !!linhaFichaEstetica(cpf);
   r.evolucoes = evolucoesDe(cpf).length;

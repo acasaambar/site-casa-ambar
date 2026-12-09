@@ -55,9 +55,10 @@ export function tituloDoAviso(a) {
   if (a.tipo === 'compra') return 'Compra pelo site';
   if (a.tipo === 'conferir') return 'Pagamento do site para conferir';
   if (a.tipo === 'duplicado') return 'Cadastro repetido?';
+  if (a.tipo === 'assinou') return 'Assinatura pelo link';
   return 'Nova reserva pelo site';
 }
-const VERBO = { reserva: 'reservou', cancelou: 'cancelou', pagando: 'está pagando', compra: 'comprou', conferir: 'diz que pagou', duplicado: 'criou conta no site com o' };
+const VERBO = { reserva: 'reservou', cancelou: 'cancelou', pagando: 'está pagando', compra: 'comprou', conferir: 'diz que pagou', duplicado: 'criou conta no site com o', assinou: 'assinou' };
 
 // "Pilates, qui, 12/11 às 16h" ou "Plano mensal Pilates 2x · R$ 380,00"
 function oQue(a) {
@@ -143,7 +144,7 @@ export function PainelAvisos({ avisos: av }) {
   // ficha do cliente → Pagamentos (onde ficam "Confirmar recebimento" e "Descartar")
   const irParaFicha = (a) => {
     fechar();
-    navigate(`/bancada/alunos/${a.cpf}`, { state: { aba: 'pagamentos' } });
+    navigate(`/bancada/alunos/${a.cpf}`, { state: { aba: a.tipo === 'assinou' ? 'saude' : 'pagamentos' } });
   };
   const pagamento = (a) => a.tipo === 'pagando' || a.tipo === 'conferir' || (a.tipo === 'compra' && !a.aulaId);
   return (
@@ -208,7 +209,7 @@ export function PainelAvisos({ avisos: av }) {
                       </div>
                       <span className="av-item__acoes">
                         {ehAula && <button type="button" className="botao botao--fantasma botao--p" onClick={() => irParaAula(a)}>Abrir a aula</button>}
-                        {a.cpf && pagamento(a) && <button type="button" className={`botao botao--p ${atencao ? 'botao--cheio' : 'botao--fantasma'}`} onClick={() => irParaFicha(a)}>Abrir a ficha</button>}
+                        {a.cpf && (pagamento(a) || a.tipo === 'assinou') && <button type="button" className={`botao botao--p ${atencao ? 'botao--cheio' : 'botao--fantasma'}`} onClick={() => irParaFicha(a)}>Abrir a ficha</button>}
                         {a.tipo === 'duplicado' && a.situacao === 'separado' && a.outroSemCpf && a.cpf && (
                           <BotaoAcao className="botao botao--cheio botao--p" acao={() => juntar(a)}>Juntar cadastros</BotaoAcao>
                         )}

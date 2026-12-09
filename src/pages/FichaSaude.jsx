@@ -19,13 +19,15 @@ const ETAPAS = [
 
 // embutida: a ficha aparece dentro de outra tela (primeira reserva, primeiro plano). Sem cabeçalho da área do aluno e sem tela de "salva":
 // ao concluir chama aoConcluir e quem a abriu continua o que a pessoa estava fazendo. rotulo/motivo explicam por que ela aparece agora.
-export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', motivo = '', aoVoltar }) {
+// externo: link de assinatura mandado pela recepção (sem login): { nome, anterior (respostas já enviadas ou null), salvar(f, nome, desenho) }
+export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', motivo = '', aoVoltar, externo = null }) {
   const { token, aluno, atualizarAluno, expirou } = useAuth();
   const nav = useNavigate();
   const local = useLocation();
   const destino = local.state?.de || '/aulas';
   const [etapa, setEtapa] = useState(0);
-  const [f, setF] = useState(FICHA_VAZIA);
+  // link de assinatura (externo): a ficha que a pessoa já tinha chega junto e abre preenchida
+  const [f, setF] = useState(() => (externo?.anterior ? fichaDoServidor(externo.anterior) : FICHA_VAZIA));
   const [erro, setErro] = useState('');
   // campo a que a mensagem se refere ('' = erro geral, junto dos botões): o aviso fica colado no campo, não no fim de uma página comprida
   const [erroNome, setErroNome] = useState('');
@@ -38,21 +40,21 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
   const erroRef = useRef(null);
 
   // ficha já preenchida: abre com as respostas para revisar e atualizar
-  const [anterior, setAnterior] = useState(null);
+  const [anterior, setAnterior] = useState(() => (externo?.anterior ? externo.anterior.preenchida_em || 'sim' : null));
   // ficha antiga (sem assinatura): também abre com as respostas, para conferir e assinar
-  const temFicha = !!(aluno?.anamnese || aluno?.fichaPreenchida);
-  const faltaAssinar = !aluno?.anamnese && !!aluno?.fichaPreenchida;
+  const temFicha = externo ? false : !!(aluno?.anamnese || aluno?.fichaPreenchida);
+  const faltaAssinar = externo ? true : !aluno?.anamnese && !!aluno?.fichaPreenchida;
+  const nomeCadastro = externo ? externo.nome : aluno?.nome || '';
   const [carregandoFicha, setCarregandoFicha] = useState(temFicha);
+  const preencher = (r) => {
+    setF(fichaDoServidor(r));
+    setAnterior(r.preenchida_em || 'sim');
+  };
   useEffect(() => {
     if (!temFicha) return;
     let vivo = true;
     api.minhaFicha(token)
-      .then((r) => {
-        if (!vivo || !r) return;
-        const { preenchida_em: quando, ...resto } = r;
-        setF({ ...FICHA_VAZIA, ...resto, emergencia_telefone: mascaraTelefone(resto.emergencia_telefone || ''), declaracao: false, consentimento: false });
-        setAnterior(quando || 'sim');
-      })
+      .then((r) => { if (vivo && r) preencher(r); })
       .catch(() => {})
       .finally(() => vivo && setCarregandoFicha(false));
     return () => { vivo = false; };
@@ -108,13 +110,13 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
     }
     setEnviando(true);
     try {
-      const r = await api.salvarAnamnese(token, f, nomeAssinado.trim(), desenho);
-      atualizarAluno({ anamnese: true, fichaPreenchida: true });
+      const r = externo ? await externo.salvar(f, nomeAssinado.trim(), desenho) : await api.salvarAnamnese(token, f, nomeAssinado.trim(), desenho);
+      if (!externo) atualizarAluno({ anamnese: true, fichaPreenchida: true });
       if (embutida) { aoConcluir?.(r); return; }
       setFeito(r);
       window.scrollTo({ top: 0 });
     } catch (err) {
-      if (/sessão/i.test(err.message)) {
+      if (!externo && /sessão/i.test(err.message)) {
         expirou();
         nav('/entrar', { state: { de: '/ficha-saude' } });
       } else { setErro(err.message); setErroNome(''); }
@@ -348,7 +350,7 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
                 {aviso('consentimento')}
                 <label>
                   Para assinar, digite seu nome completo
-                  <input type="text" name="assinatura_nome" autoComplete="name" value={nomeAssinado} onChange={(e) => setNomeAssinado(e.target.value)} placeholder={aluno?.nome || ''} />
+                  <input type="text" name="assinatura_nome" autoComplete="name" value={nomeAssinado} onChange={(e) => setNomeAssinado(e.target.value)} placeholder={nomeCadastro} />
                   <span className="dica-campo">Igual ao do cadastro.</span>
                 </label>
                 {aviso('assinatura_nome')}
@@ -376,6 +378,12 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
       </div>
     </Envoltorio>
   );
+}
+
+// respostas guardadas → formulário (declaração e consentimento são marcados de novo a cada assinatura)
+function fichaDoServidor(r) {
+  const { preenchida_em: _quando, ...resto } = r;
+  return { ...FICHA_VAZIA, ...resto, emergencia_telefone: mascaraTelefone(resto.emergencia_telefone || ''), declaracao: false, consentimento: false };
 }
 
 function Envoltorio({ embutida, children }) {

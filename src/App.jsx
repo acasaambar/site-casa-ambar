@@ -17,6 +17,7 @@ import AvisoSite from './components/AvisoSite.jsx';
 import { EsqueciSenha, NovaSenha, Descadastrar } from './pages/Senha.jsx';
 import Confirmar from './pages/Confirmar.jsx';
 import Recibo from './pages/Recibo.jsx';
+import Assinar from './pages/Assinar.jsx';
 import Privacidade from './pages/Privacidade.jsx';
 
 // a bancada só é baixada por quem abre /#/bancada (o site do aluno fica leve)
@@ -72,6 +73,7 @@ export default function App() {
           <Route path="/descadastrar" element={<Descadastrar />} />
           <Route path="/confirmar/:t" element={<Confirmar />} />
           <Route path="/recibo/:t" element={<Recibo />} />
+          <Route path="/assinar/:t" element={<Assinar />} />
           <Route path="/privacidade" element={<Privacidade />} />
           <Route path="/bancada/*" element={<Suspense fallback={<div className="b-carregando-tela" role="status">Abrindo a bancada…</div>}><Bancada /></Suspense>} />
           <Route path="*" element={<Navigate to="/" replace />} />
