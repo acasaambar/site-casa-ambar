@@ -59,7 +59,7 @@ export function horariosLivres({ semana, catalogo, servicoId, profissional, data
   const livres = [];
   turnos.forEach(([t0, t1]) => {
     for (let m = t0; m + dur <= t1; m += 15) {
-      if (data === hoje && m * 60 < segundosAgora) continue;
+      if (data === hoje && m * 60 <= segundosAgora) continue; // igual ao servidor: no 1º segundo do horário ele já passou
       const fim = m + dur;
       if (atend.some(([b0, b1]) => m < b1 && b0 < fim)) continue;
       if (blocos.some(([b0, b1]) => m < b1 && b0 < fim)) continue;

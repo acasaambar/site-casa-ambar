@@ -32,8 +32,11 @@ function comparar(de, rotulo, extra = {}) {
     const data = ctx.somarDias(de, i);
     for (const p of cat.profissionais.filter((x) => x.ativo)) {
       for (const s of cat.servicos.filter((x) => x.ativo)) {
-        const srv = chamar('b_horarios', { token: adm, servicoId: s.id, profissional: p.nome, data, ...extra }).dados;
-        const loc = horariosLivres({ semana, catalogo: cat, servicoId: s.id, profissional: p.nome, data, ignorarId: extra.ignorarId, hoje: hojeS, segundosAgora: segundosAgoraFortaleza() });
+        const contar = () => [chamar('b_horarios', { token: adm, servicoId: s.id, profissional: p.nome, data, ...extra }).dados,
+          horariosLivres({ semana, catalogo: cat, servicoId: s.id, profissional: p.nome, data, ignorarId: extra.ignorarId, hoje: hojeS, segundosAgora: segundosAgoraFortaleza() })];
+        let [srv, loc] = contar();
+        // hoje: se a virada de um horário (ex.: 13:45:00) caiu entre a conta do servidor e a da tela, conta de novo
+        if (data === hojeS && loc && JSON.stringify(loc.horarios) !== JSON.stringify(srv.horarios)) [srv, loc] = contar();
         conferidos++;
         if (!loc) { erros.push({ data, p: p.nome, s: s.id, motivo: 'a tela não calculou' }); continue; }
         if (JSON.stringify(loc.horarios) === JSON.stringify(srv.horarios) && (loc.motivo || '') === (srv.motivo || '') && (!srv.horarios.length || loc.duracao === srv.duracao)) iguais++;
