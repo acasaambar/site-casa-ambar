@@ -97,7 +97,7 @@ export const api = {
   cancelar: (token, reservaId) => chamar('cancelar', { token, reservaId }),
   checkin: (token, reservaId) => chamar('checkin', { token, reservaId }),
   minhasReservas: (token) => chamar('minhasReservas', { token }),
-  salvarAnamnese: (token, ficha) => chamar('salvarAnamnese', { token, ficha }),
+  salvarAnamnese: (token, ficha, assinaturaNome, assinatura) => chamar('salvarAnamnese', { token, ficha, assinaturaNome, assinatura }),
   minhaFicha: (token) => chamar('minhaFicha', { token }),
   meuPlano: (token) => chamar('meuPlano', { token }),
   comprar: (token, planoId, codigo = '') => chamar('comprar', { token, planoId, codigo }),

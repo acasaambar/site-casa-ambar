@@ -23,7 +23,7 @@ export default function ExigenciasPlano({ plano, aoPronto, aoCancelar }) {
   useEffect(() => {
     let vivo = true;
     api.contratoDoPlano(token, plano.id)
-      .then((i) => { if (vivo) { setInfo(i); decidir(i, i.ficha || aluno?.anamnese); } })
+      .then((i) => { if (vivo) { setInfo(i); decidir(i, i.ficha); } })
       .catch((e) => {
         if (!vivo) return;
         if (/sessão/i.test(e.message)) expirou();
@@ -42,7 +42,7 @@ export default function ExigenciasPlano({ plano, aoPronto, aoCancelar }) {
       )}
       {!erro && (!info || !passo) && <div className="largura app__corpo"><Carregando /></div>}
       {!erro && passo === 'ficha' && (
-        <FichaSaude embutida rotulo="Antes de contratar" motivo="Na primeira vez pedimos a sua ficha de saúde."
+        <FichaSaude embutida rotulo="Antes de contratar" motivo={aluno?.fichaPreenchida ? '' : 'Na primeira vez pedimos a sua ficha de saúde.'}
           aoVoltar={aoCancelar} aoConcluir={() => decidir(info, true)} />
       )}
       {!erro && passo === 'contrato' && info && (

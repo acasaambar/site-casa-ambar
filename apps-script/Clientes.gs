@@ -100,7 +100,7 @@ function contaPublica(a) {
     for (var i = 0; i < v.length && !ficha; i++) if (normCpf(v[i][0]) === cpf) ficha = v[i];
     if (ficha && !nasc) nasc = ehData(ficha[colN - 1]) ? dataTexto(ficha[colN - 1]) : String(ficha[colN - 1] || '').slice(0, 10);
   }
-  return { aluno: publico(a, !!ficha), nome: String(a.nome || ''), cpf: cpf, whatsapp: soDigitos(a.whatsapp), email: String(a.email || ''),
+  return { aluno: publico(a), nome: String(a.nome || ''), cpf: cpf, whatsapp: soDigitos(a.whatsapp), email: String(a.email || ''),
     nascimento: /^\d{4}-\d{2}-\d{2}$/.test(nasc) ? nasc : '', novidades: String(a.marketing).toUpperCase() !== 'NÃO', endereco: enderecoPublico(a) };
 }
 
@@ -777,7 +777,9 @@ function bancada_excluirCliente(d, m) {
   var resultado;
   try {
     // dados de saúde e fotos: sempre apagados
-    apagarLinhasDoCpf('Anamneses', cpf, function (l) { var id = (String(l.pdf || '').match(/\/d\/([\w-]+)/) || [])[1]; lixeiraDrive(id); });
+    apagarLinhasDoCpf('Anamneses', cpf, function (l) {
+      [l.pdf, l.assinatura].forEach(function (u) { var id = (String(u || '').match(/\/d\/([\w-]+)/) || [])[1]; lixeiraDrive(id); });
+    });
     apagarLinhasDoCpf('FichasEstetica', cpf);
     apagarLinhasDoCpf('Espera', cpf);
     // contrato assinado: o PDF (com nome e CPF) vai para a lixeira; a linha fica anonimizada junto com as vendas

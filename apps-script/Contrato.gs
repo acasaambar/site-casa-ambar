@@ -140,7 +140,7 @@ function contratoDoPlano(d) {
   var plano = buscarPlano(String(d.planoId || ''));
   if (!plano) throw new Error('Plano não encontrado.');
   var exige = planoExigeContrato(plano);
-  var r = { ficha: !!linhaAnamnese(normCpf(aluno.cpf)), exige: exige && CONTRATO_PRONTO, assinado: false };
+  var r = { ficha: estadoFicha(aluno.cpf) === 'ok', exige: exige && CONTRATO_PRONTO, assinado: false };
   if (!r.exige) return r;
   r.assinado = !!aceiteDisponivel(aluno.cpf, plano);
   r.titulo = CONTRATO_TITULO;
@@ -192,7 +192,7 @@ function assinarContrato(d) {
   if (!CONTRATO_PRONTO) throw new Error('O contrato ainda não está disponível. Fale com a recepção.');
   var plano = buscarPlano(String(d.planoId || ''));
   if (!planoExigeContrato(plano)) throw new Error('Este plano não precisa de contrato.');
-  if (!linhaAnamnese(cpf)) throw erroCod('Preencha sua ficha de saúde antes de assinar o contrato.', 'FICHA');
+  exigirFichaAssinada(cpf, 'assinar o contrato');
   if (d.aceito !== true) throw new Error('Marque que leu e concorda com o contrato.');
   var imagem = d.imagem === 'sim' || d.imagem === 'nao' ? d.imagem : '';
   if (!imagem) throw new Error('Escolha uma das opções sobre o uso de imagem (cláusula sexta).');
@@ -247,7 +247,7 @@ function enviarContratoPago(pg) {
 // ao criar o pagamento do plano: exige ficha e (se o contrato estiver ligado) o aceite; devolve a linha do aceite para ligar ao pedido
 function exigirFichaEContrato(aluno, plano) {
   if (!planoExigeContrato(plano)) return null;
-  if (!linhaAnamnese(normCpf(aluno.cpf))) throw erroCod('Preencha sua ficha de saúde antes de contratar um plano.', 'FICHA');
+  exigirFichaAssinada(aluno.cpf, 'contratar um plano');
   if (!CONTRATO_PRONTO) return null;
   var a = aceiteDisponivel(aluno.cpf, plano);
   if (!a) throw erroCod('Leia e assine o contrato do plano antes de pagar.', 'CONTRATO');

@@ -69,7 +69,7 @@ function criar(arquivos) {
     LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {} }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : (k === 'PASTA_ANAMNESES_ID' ? 'pasta' : null)), setProperty: (k, v) => { props[k] = v; } }) },
     DriveApp: (() => { const arquivos = {}; let n = 0; const pasta = { getId: () => 'pastaX', searchFiles: () => ({ hasNext: () => false }),
-      createFile: (b) => { const id = 'arquivo' + String(++n).padStart(8, '0'); arquivos[id] = b; return { getUrl: () => 'https://drive/pdf', getId: () => id }; } };
+      createFile: (b) => { const id = 'arquivo' + String(++n).padStart(8, '0'); arquivos[id] = b; return { getUrl: () => 'https://drive.google.com/file/d/' + id + '/view', getId: () => id }; } };
       return { arquivos, getFolderById: () => pasta, getFoldersByName: () => ({ hasNext: () => false }), createFolder: () => pasta,
         getFileById: (id) => { if (!arquivos[id]) throw new Error('nao existe'); return { getBlob: () => arquivos[id], setTrashed: () => { delete arquivos[id]; },
           setContent: (t) => { arquivos[id] = { getDataAsString: () => String(t), getBytes: () => [...Buffer.from(String(t))], getContentType: () => 'text/plain' }; } }; } }; })(),
@@ -99,6 +99,8 @@ function criar(arquivos) {
   if (ctx.CONTRATO_PRONTO !== undefined) ctx.CONTRATO_PRONTO = false;
   // a Política de Privacidade no cadastro (exigida no site) também fica desligada nos testes; repetida/privacidade.teste.cjs e o npm run simulador ligam
   if (ctx.PRIVACIDADE_OBRIGATORIA !== undefined) ctx.PRIVACIDADE_OBRIGATORIA = false;
+  // ficha de saúde assinada (nome + desenho): os testes antigos salvam a ficha sem assinar; fichaAssinada.teste.cjs e o npm run simulador ligam
+  if (ctx.FICHA_ASSINADA_OBRIGATORIA !== undefined) ctx.FICHA_ASSINADA_OBRIGATORIA = false;
   // reserva pelo site só com 24 h de antecedência: os testes antigos reservam aulas de hoje; avisos.teste.cjs e o npm run simulador ligam
   if (ctx.AJUSTES && ctx.AJUSTES.reservarAteHorasAntes !== undefined) ctx.AJUSTES.reservarAteHorasAntes = 0;
   // mudança na planilha feita fora de um pedido (o teste mexendo direto, como alguém editando à mão):

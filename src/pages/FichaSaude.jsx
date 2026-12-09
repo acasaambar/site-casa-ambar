@@ -9,6 +9,7 @@ import { apontarCampo, mascaraTelefone, soDigitos } from '../lib/util.js';
 import { Carregando } from './Aulas.jsx';
 import { CONFIG } from '../config.js';
 import { rolagemSuave } from '../lib/movimento.js';
+import AssinaturaDesenhada from '../components/AssinaturaDesenhada.jsx';
 
 const ETAPAS = [
   { titulo: 'Contato de emergência', forma: 'presenca' },
@@ -30,14 +31,20 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
   const [erroNome, setErroNome] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [feito, setFeito] = useState(null);
+  // assinatura da ficha (como no contrato): nome completo igual ao do cadastro + desenho no quadro
+  const [nomeAssinado, setNomeAssinado] = useState('');
+  const [desenho, setDesenho] = useState('');
   const formRef = useRef(null);
   const erroRef = useRef(null);
 
   // ficha já preenchida: abre com as respostas para revisar e atualizar
   const [anterior, setAnterior] = useState(null);
-  const [carregandoFicha, setCarregandoFicha] = useState(!!aluno?.anamnese);
+  // ficha antiga (sem assinatura): também abre com as respostas, para conferir e assinar
+  const temFicha = !!(aluno?.anamnese || aluno?.fichaPreenchida);
+  const faltaAssinar = !aluno?.anamnese && !!aluno?.fichaPreenchida;
+  const [carregandoFicha, setCarregandoFicha] = useState(temFicha);
   useEffect(() => {
-    if (!aluno?.anamnese) return;
+    if (!temFicha) return;
     let vivo = true;
     api.minhaFicha(token)
       .then((r) => {
@@ -49,7 +56,7 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
       .catch(() => {})
       .finally(() => vivo && setCarregandoFicha(false));
     return () => { vivo = false; };
-  }, [token, aluno?.anamnese]);
+  }, [token, temFicha]);
 
   const aviso = (...nomes) => (erro && nomes.includes(erroNome) ? <p className="erro erro--campo" role="alert">{erro}</p> : null);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
@@ -75,6 +82,8 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
       if (!f.atividade_regular) return ['Responda se pratica atividade física regularmente.', 'atividade'];
       if (!f.declaracao) return ['Marque a declaração e o consentimento para concluir.', 'declaracao'];
       if (!f.consentimento) return ['Marque a declaração e o consentimento para concluir.', 'consentimento'];
+      if (nomeAssinado.trim().split(/\s+/).length < 2) return ['Para assinar, digite seu nome completo, como no cadastro.', 'assinatura_nome'];
+      if (!desenho) return ['Desenhe sua assinatura no quadro (com o dedo, a caneta ou o mouse).', 'assinatura'];
     }
     return [];
   }
@@ -90,6 +99,7 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
     setErro(msg);
     setErroNome(nome);
     apontarCampo(formRef.current, nome);
+    if (nome === 'assinatura') formRef.current?.querySelector('.assina')?.scrollIntoView({ behavior: rolagemSuave(), block: 'center' });
     if (msg) return;
     if (etapa < ETAPAS.length - 1) {
       setEtapa(etapa + 1);
@@ -98,8 +108,8 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
     }
     setEnviando(true);
     try {
-      const r = await api.salvarAnamnese(token, f);
-      atualizarAluno({ anamnese: true });
+      const r = await api.salvarAnamnese(token, f, nomeAssinado.trim(), desenho);
+      atualizarAluno({ anamnese: true, fichaPreenchida: true });
       if (embutida) { aoConcluir?.(r); return; }
       setFeito(r);
       window.scrollTo({ top: 0 });
@@ -143,7 +153,9 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
         <h1 className="display-m">{anterior || carregandoFicha ? 'Sua ficha de saúde' : embutida ? 'Ficha de saúde' : 'Antes de começar, queremos te conhecer'}</h1>
         {!carregandoFicha && (
           <p className="ficha__intro">
-            {anterior
+            {anterior && faltaAssinar
+              ? 'Falta só assinar sua ficha. Confira as respostas que você enviou e assine no final.'
+              : anterior
               ? 'Estas são as respostas que você enviou. Mudou alguma coisa? Atualize e salve de novo.'
               : `${motivo ? motivo + ' ' : ''}Leva uns 2 minutos. Assim quem dá a aula sabe como cuidar de você durante a prática.`}
           </p>
@@ -173,7 +185,7 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
           <p className="ficha__anterior">
             <Sol tamanho={14} />
             <span>Ficha preenchida{anterior !== 'sim' && /^\d{4}-\d{2}-\d{2}/.test(anterior) ? ` em ${anterior.slice(0, 10).split('-').reverse().join('/')}` : ''}.
-            Para salvar as mudanças, marque de novo a declaração no final.</span>
+            Para salvar, marque de novo a declaração e assine no final.</span>
           </p>
         )}
 
@@ -334,6 +346,14 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
                   </span>
                 </label>
                 {aviso('consentimento')}
+                <label>
+                  Para assinar, digite seu nome completo
+                  <input type="text" name="assinatura_nome" autoComplete="name" value={nomeAssinado} onChange={(e) => setNomeAssinado(e.target.value)} placeholder={aluno?.nome || ''} />
+                  <span className="dica-campo">Igual ao do cadastro.</span>
+                </label>
+                {aviso('assinatura_nome')}
+                <AssinaturaDesenhada aoMudar={(d) => { setDesenho(d); if (d && erroNome === 'assinatura') { setErro(''); setErroNome(''); } }} desabilitado={enviando} invalida={erroNome === 'assinatura'} />
+                {aviso('assinatura')}
               </fieldset>
             </>
           )}
@@ -347,7 +367,7 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
               <button type="button" className="botao botao--linha" onClick={aoVoltar}>Voltar</button>
             ) : null}
             <button type="submit" className="botao botao--cheio" disabled={enviando}>
-              {enviando ? 'Salvando…' : etapa < ETAPAS.length - 1 ? 'Continuar' : embutida ? 'Concluir e continuar' : 'Concluir ficha'}
+              {enviando ? 'Salvando…' : etapa < ETAPAS.length - 1 ? 'Continuar' : embutida ? 'Assinar e continuar' : 'Assinar e concluir'}
             </button>
           </div>
         </form>

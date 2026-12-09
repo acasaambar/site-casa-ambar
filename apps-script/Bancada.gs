@@ -913,7 +913,7 @@ function bancada_ficha(d, m) {
   registrarLeitura(m, 'a ficha de saúde', a ? a.nome : '');
   var f = fichaPublica(mapaAnamneses()[cpf]);
   // professora: a ficha vem sem CPF e sem o link do PDF
-  if (f && m.papel === 'professora') { delete f.cpf; delete f.pdf; }
+  if (f && m.papel === 'professora') { delete f.cpf; delete f.pdf; delete f.assinatura; }
   return { nome: a ? a.nome : '', ficha: f };
 }
 

@@ -147,7 +147,7 @@ export default function MinhasReservas() {
 
         {aluno && (
           <p className="logado-como">
-            Você entrou como {aluno.nome} · <Link to="/ficha-saude" state={{ de: '/minhas-reservas' }}>{aluno.anamnese ? 'Atualizar ficha de saúde' : 'Preencher ficha de saúde'}</Link>
+            Você entrou como {aluno.nome} · <Link to="/ficha-saude" state={{ de: '/minhas-reservas' }}>{aluno.anamnese ? 'Atualizar ficha de saúde' : aluno.fichaPreenchida ? 'Assinar ficha de saúde' : 'Preencher ficha de saúde'}</Link>
           </p>
         )}
       </div>

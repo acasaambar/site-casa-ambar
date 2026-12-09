@@ -235,7 +235,9 @@ var ABAS = {
   Anamneses: ['cpf', 'nome', 'preenchida_em', 'data_nascimento', 'emergencia_nome', 'emergencia_parentesco', 'emergencia_telefone', 'plano_saude',
     'parq_1', 'parq_2', 'parq_3', 'parq_4', 'parq_5', 'parq_6', 'parq_7', 'parq_algum_sim',
     'comorbidades', 'comorbidade_outra', 'gestante', 'gestante_semanas', 'cirurgias', 'lesoes', 'medicamentos', 'alergias',
-    'atividade_regular', 'observacoes', 'declaracao', 'consentimento', 'pdf'],
+    'atividade_regular', 'observacoes', 'declaracao', 'consentimento', 'pdf',
+    // assinatura da ficha (dez/2026): quando, o nome digitado e o desenho (PNG na pasta privada das anamneses)
+    'assinada_em', 'assinatura_nome', 'assinatura'],
   // Catálogo do que se vende no site (edite preços e planos aqui)
   Planos: ['id', 'ativo', 'modalidade', 'tipo', 'nome', 'aulas_semana', 'aulas_total', 'validade_dias', 'preco', 'descricao', 'sem_juros_ate'],
   Pagamentos: ['order_nsu', 'cpf', 'nome', 'plano_id', 'descricao', 'valor', 'status', 'link', 'criado_em', 'pago_em', 'metodo', 'parcelas',
@@ -760,7 +762,9 @@ function buscarAluno(cpf) {
 // temFicha: se quem chama já sabe se há ficha de saúde (evita outra leitura)
 function publico(a, temFicha) {
   var cpf = normCpf(a.cpf);
-  return { nome: a.nome, cpf: cpf, whatsapp: String(a.whatsapp), email: String(a.email || ''), anamnese: temFicha != null ? !!temFicha : !!linhaAnamnese(cpf), wellhub: statusWellhub(a),
+  // anamnese = ficha pronta (preenchida e assinada); fichaPreenchida = existe, mesmo sem assinatura (o site abre já com as respostas)
+  var est = temFicha != null ? temFicha : estadoFicha(cpf);
+  return { nome: a.nome, cpf: cpf, whatsapp: String(a.whatsapp), email: String(a.email || ''), anamnese: est === 'ok' || est === true, fichaPreenchida: !!est, wellhub: statusWellhub(a),
     endereco: temEndereco(a) };
 }
 
@@ -919,7 +923,7 @@ function reservarAula(d) {
   if (foraDoPrazoDoSite(aula)) {
     throw erroCod('Pelo site, as aulas são reservadas com pelo menos ' + AJUSTES.reservarAteHorasAntes + ' horas de antecedência. Escolha uma aula mais adiante ou fale com a recepção pelo WhatsApp.', 'ANTECEDENCIA');
   }
-  if (!linhaAnamnese(normCpf(aluno.cpf))) throw new Error('Preencha sua ficha de saúde antes de reservar.');
+  exigirFichaAssinada(aluno.cpf, 'reservar');
 
   var cpf = normCpf(aluno.cpf);
   var trava = LockService.getScriptLock();
@@ -1069,6 +1073,13 @@ function salvarAnamnese(d) {
     if (f['parq_' + i] !== 'sim' && f['parq_' + i] !== 'nao') throw new Error('Responda todas as perguntas do questionário.');
   }
   if (!f.declaracao || !f.consentimento) throw new Error('É preciso marcar a declaração e o consentimento.');
+  // assinatura: nome completo igual ao do cadastro + desenho no quadro (como o contrato)
+  var desenho = null, nomeAssinado = '';
+  if (FICHA_ASSINADA_OBRIGATORIA) {
+    nomeAssinado = String(d.assinaturaNome == null ? '' : d.assinaturaNome).replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!nomeAssinado || semAcento(nomeAssinado) !== semAcento(aluno.nome)) throw new Error('Para assinar, digite seu nome completo exatamente como está no cadastro: ' + aluno.nome + '.');
+    desenho = bytesDaAssinatura(d.assinatura);
+  }
 
   var algumSim = [1, 2, 3, 4, 5, 6, 7].some(function (n) { return f['parq_' + n] === 'sim'; });
   var limpar = function (v) { return String(v == null ? '' : v).slice(0, 1000); };
@@ -1094,12 +1105,14 @@ function salvarAnamnese(d) {
     observacoes: limpar(f.observacoes),
     declaracao: 'SIM',
     consentimento: 'SIM',
+    assinada_em: desenho ? agoraTexto() : '',
+    assinatura_nome: nomeAssinado,
   };
   for (var n = 1; n <= 7; n++) valores['parq_' + n] = f['parq_' + n] === 'sim' ? 'SIM' : 'NÃO';
 
   // PDF no Drive
   try {
-    valores.pdf = gerarPdfAnamnese(valores);
+    valores.pdf = gerarPdfAnamnese(valores, desenho);
   } catch (err) {
     valores.pdf = 'erro ao gerar PDF: ' + err.message;
   }
@@ -1137,6 +1150,26 @@ function minhaFicha(d) {
   };
   for (var n = 1; n <= 7; n++) o['parq_' + n] = txt(f['parq_' + n]).toUpperCase() === 'SIM' ? 'sim' : txt(f['parq_' + n]) ? 'nao' : '';
   return o;
+}
+
+// Ficha de saúde assinada (nome completo + desenho, como o contrato). Ficha antiga sem assinatura: a pessoa confere e assina
+// na próxima reserva ou plano (o site abre a ficha já preenchida). Os testes desligam (simulador.cjs).
+var FICHA_ASSINADA_OBRIGATORIA = true;
+
+// '' = não preencheu · 'sem_assinatura' = preencheu antes da assinatura existir · 'ok'
+function estadoFicha(cpf) {
+  cpf = normCpf(cpf);
+  var f = lerAba('Anamneses').filter(function (x) { return normCpf(x.cpf) === cpf; })[0];
+  if (!f) return '';
+  return !FICHA_ASSINADA_OBRIGATORIA || String(f.assinada_em || '') ? 'ok' : 'sem_assinatura';
+}
+
+// reserva, plano e contrato: exige a ficha assinada
+function exigirFichaAssinada(cpf, oQue) {
+  var e = estadoFicha(cpf);
+  if (e === 'ok') return;
+  if (e === 'sem_assinatura') throw erroCod('Falta assinar sua ficha de saúde: confira as respostas e assine no final.', 'FICHA');
+  throw erroCod('Preencha sua ficha de saúde antes de ' + oQue + '.', 'FICHA');
 }
 
 function linhaAnamnese(cpf) {
@@ -1189,7 +1222,7 @@ function pastaPrivada(nome, prop) {
   return pasta;
 }
 
-function gerarPdfAnamnese(v) {
+function gerarPdfAnamnese(v, desenho) {
   var esc = function (t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
   var linhaInfo = function (rotulo, valor) {
     return '<tr><th>' + rotulo + '</th><td>' + (esc(valor) || '<span class="vazio">não informado</span>') + '</td></tr>';
@@ -1211,6 +1244,7 @@ function gerarPdfAnamnese(v) {
     'th{width:34%;color:#5B6046;font-weight:normal}.resp{width:44px;text-align:center;font-weight:bold}.sim{color:#7E3717}' +
     '.alerta{background:#F3DCD0;color:#6E2A10;padding:8px 10px;margin-top:8px}.vazio{color:#A6A08C}' +
     '.assin{margin-top:46px;display:flex}.assin div{border-top:1px solid #2F3821;width:46%;padding-top:4px;font-size:10px;margin-right:8%}' +
+    '.assinada{margin-top:22px;border-top:1px solid #A6845E;padding-top:10px}.assinada p{margin:2px 0}.mini{color:#6B6F58;font-size:9px}' +
     '</style></head><body>' +
     '<div class="topo"><h1>CASA ÂMBAR</h1><div class="sub">FICHA DE SAÚDE · ANAMNESE</div></div>' +
     '<p>Preenchida pelo aluno no site em ' + esc(v.preenchida_em) + '.</p>' +
@@ -1229,14 +1263,22 @@ function gerarPdfAnamnese(v) {
     linhaInfo('Observações para quem dá a aula', v.observacoes) + '</table>' +
     '<h2>Declarações</h2><p>O aluno declarou que as informações acima são verdadeiras e autorizou a Casa Âmbar a armazená-las ' +
     'exclusivamente para a sua segurança durante as práticas, conforme a Lei Geral de Proteção de Dados (Lei 13.709/2018).</p>' +
-    '<div class="assin"><div>Assinatura do aluno</div><div>Data</div></div>' +
+    (desenho
+      ? '<div class="assinada"><p><img src="data:image/png;base64,' + desenho.base64 + '" width="240" alt="Assinatura"></p>' +
+        '<p><strong>Assinado eletronicamente</strong> por ' + esc(v.assinatura_nome) + ' (CPF ' + cpfFmt + ') em ' + esc(v.assinada_em) + ' (horário de Fortaleza).</p>' +
+        '<p class="mini">Assinatura feita na área do aluno do site da Casa Âmbar, com login por CPF e senha da própria pessoa.</p></div>'
+      : '<div class="assin"><div>Assinatura do aluno</div><div>Data</div></div>') +
     '</body></html>';
 
   var nomeArquivo = 'Anamnese · ' + v.nome + ' · ' + v.cpf + '.pdf';
   var pasta = pastaAnamneses();
-  // substitui a ficha anterior do mesmo aluno
+  // substitui a ficha anterior do mesmo aluno (PDF e desenho da assinatura)
   var antigos = pasta.searchFiles("title contains '" + v.cpf + "'");
   while (antigos.hasNext()) antigos.next().setTrashed(true);
+  if (desenho) {
+    try { v.assinatura = pasta.createFile(Utilities.newBlob(desenho.bytes, 'image/png', 'Assinatura da ficha · ' + v.nome + ' · ' + v.cpf + '.png')).getUrl(); }
+    catch (e) { Logger.log('assinatura da ficha: ' + e.message); v.assinatura = 'erro ao guardar o desenho'; }
+  }
   var pdf = Utilities.newBlob(html, 'text/html', 'ficha.html').getAs('application/pdf').setName(nomeArquivo);
   return pasta.createFile(pdf).getUrl();
 }

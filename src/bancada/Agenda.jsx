@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useBancada, pode } from './sessao.jsx';
 import './css/agenda.css';
 import { useDados, preCarregar, segundaDe, Alertas, useAtualizarSozinho, useEsquecerPedidoDaRota, useFazServicos, CamposPagamento, PAGAMENTO_INICIAL, faltaPagamento, Carregando, Esqueleto, Erro, Cabecalho, Tag, Modal, BuscaAluno, BotaoAcao, Vazio, Aviso, Ajuda, Segmento, MenuMais, STATUS_RESERVA, hora, hojeIso, somarDias, diaSemana,
-  DIAS, DIAS_LONGOS, MESES, MESES_LONGOS, linkWhats, primeiro, telFmt, plural } from './ui.jsx';
+  DIAS, DIAS_LONGOS, MESES, MESES_LONGOS, linkWhats, primeiro, telFmt, plural, dataBR } from './ui.jsx';
 import { Lugares, Passo, ClienteEscolhido } from './AgendaPecas.jsx';
 import { iniciais, useCelular, mesMais, tituloMes } from './agendaUtil.js';
 import { MesCelular } from './AgendaCelular.jsx';
@@ -640,8 +640,22 @@ export function FichaConteudo({ f }) {
         </p>
         {f.plano_saude && <p className="b-suave">Plano de saúde: {f.plano_saude}</p>}
       </div>
-      <p className="b-suave">Preenchida em {String(f.preenchida_em).slice(0, 10).split('-').reverse().join('/')}
-        {/^https?:/.test(f.pdf) && <> · <a href={f.pdf} target="_blank" rel="noreferrer">abrir PDF</a></>}</p>
+      {/* assinatura da ficha (dez/2026): ficha antiga sem assinatura é assinada pela pessoa na próxima reserva ou plano pelo site */}
+      <div className={`b-ficha__assinada${f.assinada_em ? '' : ' b-ficha__assinada--falta'}`}>
+        <span className="b-icone-chip b-icone-chip--caramelo" aria-hidden="true">✎</span>
+        <p>
+          {f.assinada_em
+            ? <><strong>Assinada</strong> por {f.assinatura_nome || 'quem preencheu'} em {dataBR(String(f.assinada_em).slice(0, 10))} {String(f.assinada_em).slice(11, 16)}</>
+            : <><strong>Ainda sem assinatura</strong> (ficha preenchida antes da assinatura existir). A pessoa assina pelo site na próxima reserva ou plano.</>}
+          <span className="b-suave"> · preenchida em {dataBR(String(f.preenchida_em).slice(0, 10))}</span>
+        </p>
+        {(/^https?:/.test(f.pdf) || /^https?:/.test(f.assinatura)) && (
+          <span className="b-ficha__links">
+            {/^https?:/.test(f.pdf) && <a className="botao botao--linha botao--p" href={f.pdf} target="_blank" rel="noreferrer">Abrir PDF</a>}
+            {/^https?:/.test(f.assinatura) && <a className="botao botao--linha botao--p" href={f.assinatura} target="_blank" rel="noreferrer">Ver assinatura</a>}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

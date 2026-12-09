@@ -2057,3 +2057,14 @@
 .tx-dias { width: auto !important; margin-left: 2px; }
 @media print { .rel-base { color: #1F2616; } }
 .vd-liquido { font-weight: 500; white-space: nowrap; }
+
+/* ficha de saúde: assinatura (dez/2026) */
+.b-ficha__assinada { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 14px; background: rgba(111, 120, 77, 0.10); }
+.b-ficha__assinada p { margin: 0; font-size: 14px; line-height: 1.5; }
+.b-ficha__assinada--falta { background: #F6E6D8; }
+.b-ficha__assinada--falta strong { color: var(--b-terracota, #7E3717); }
+.b-ficha__links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+@media (max-width: 560px) {
+  .b-ficha__assinada { grid-template-columns: 32px minmax(0, 1fr); }
+  .b-ficha__links { grid-column: 1 / -1; justify-content: flex-start; }
+}

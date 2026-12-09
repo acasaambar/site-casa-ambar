@@ -116,6 +116,7 @@ if (require.main !== module) return;
   const r3 = a3 && chamar('reservar', { token: toks['93541134780'], aulaId: a3.id, tapete: 4, pagarAvulsa: true });
   if (r3 && r3.ok && r3.dados.pagamento) chamar('confirmarPagamento', { token: toks['93541134780'], orderNsu: r3.dados.pagamento.order_nsu, transactionNsu: 'falso-exemplo', slug: 'slug-exemplo' });
 }
+ctx.FICHA_ASSINADA_OBRIGATORIA = true; // a ficha de saúde pede assinatura como no site (as fichas de exemplo ficam como as antigas, sem assinatura)
 ctx.PRIVACIDADE_OBRIGATORIA = true; // o simulador local pede o aceite da política no cadastro, como o site de verdade
 // TURNSTILE_SECRET=x npm run simulador → liga o "não sou robô" (o simulador aceita só a confirmação 'humano-ok')
 if (process.env.TURNSTILE_SECRET) m.props.TURNSTILE_SECRET = process.env.TURNSTILE_SECRET;

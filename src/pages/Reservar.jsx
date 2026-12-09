@@ -27,7 +27,7 @@ function ocupadosPilates(aula) {
 
 export default function Reservar() {
   const { id } = useParams();
-  const { token, aluno, expirou } = useAuth();
+  const { token, aluno, expirou, atualizarAluno } = useAuth();
   const nav = useNavigate();
   const [aula, setAula] = useState(null);
   const [escolhido, setEscolhido] = useState(null);
@@ -61,7 +61,8 @@ export default function Reservar() {
   if (fichaAberta) {
     return (
       <main className="app">
-        <FichaSaude embutida rotulo="Antes da sua primeira aula" motivo="Só na primeira reserva; depois ela fica guardada."
+        <FichaSaude embutida rotulo={aluno?.fichaPreenchida ? 'Antes de reservar' : 'Antes da sua primeira aula'}
+          motivo={aluno?.fichaPreenchida ? '' : 'Só na primeira reserva; depois ela fica guardada.'}
           aoVoltar={() => setFichaAberta(false)} aoConcluir={() => { setFichaAberta(false); confirmar(true); }} />
       </main>
     );
@@ -119,7 +120,11 @@ export default function Reservar() {
         setSemCredito(e.dados || {});
         return;
       }
-      if (/ficha de saúde/i.test(e.message)) { setFichaAberta(true); return; }
+      // ficha que falta (ou que falta assinar): abre a ficha aqui mesmo; a reserva segue sozinha ao concluir
+      if (e.codigo === 'FICHA' || /ficha de saúde/i.test(e.message)) {
+        if (/assinar/i.test(e.message)) atualizarAluno({ anamnese: false, fichaPreenchida: true });
+        setFichaAberta(true); return;
+      }
       setErro(e.message);
       setEscolhido(null);
       carregar();
