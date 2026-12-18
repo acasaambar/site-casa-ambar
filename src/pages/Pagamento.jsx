@@ -23,6 +23,7 @@ export default function Pagamento() {
   const [res, setRes] = useState(null);
   const [erro, setErro] = useState('');
   const tentativas = useRef(0);
+  const falhas = useRef(0);
   // esta aba foi aberta pelo site para pagar (a aba do site continua aberta)
   const [abertaPeloSite] = useState(() => {
     try {
@@ -40,6 +41,7 @@ export default function Pagamento() {
       try {
         const r = await api.confirmarPagamento(token, retorno);
         if (parar) return;
+        falhas.current = 0;
         setRes(r);
         // ainda não confirmado: a InfinitePay pode avisar alguns segundos depois
         // aguardando o pagamento na outra aba: confere por até 15 minutos
@@ -55,7 +57,14 @@ export default function Pagamento() {
           }
         }
       } catch (e) {
-        if (!parar) setErro(e.message);
+        if (parar) return;
+        // falha de internet no meio da conferência: tenta de novo antes de desistir (o Pix pode já estar pago)
+        falhas.current += 1;
+        if (falhas.current <= 6 && !/sess[ãa]o/i.test(e.message || '')) {
+          timer = setTimeout(conferir, 4000 * falhas.current);
+          return;
+        }
+        setErro(e.message);
       }
     };
     conferir();
@@ -74,7 +83,8 @@ export default function Pagamento() {
   return (
     <main className="app">
       <div className="largura app__corpo">
-        <div className="pagamento-retorno">
+        {/* aria-live: quem usa leitor de tela ouve quando o pagamento é confirmado */}
+        <div className="pagamento-retorno" aria-live="polite">
           {!pago && !erro && retorno.aguardando && (
             <>
               <Sol tamanho={54} className="cor-caramelo girando" />
@@ -106,7 +116,11 @@ export default function Pagamento() {
               <Forma nome="sutileza" tamanho={64} cor="var(--terracota)" />
               <h1 className="display-m">Não conseguimos confirmar</h1>
               <p className="erro">{erro}</p>
-              <Link className="botao botao--cheio" to="/meu-plano">Ver meus pagamentos</Link>
+              <p>Se você já pagou, fique tranquilo: a confirmação também chega sozinha em Meu plano. Na dúvida, fale com a recepção.</p>
+              <div className="pagamento-retorno__botoes">
+                <Link className="botao botao--cheio" to="/meu-plano">Ver meus pagamentos</Link>
+                <a className="botao botao--linha" href={`https://wa.me/${CONFIG.whatsapp}`} target="_blank" rel="noreferrer">Falar com a recepção</a>
+              </div>
             </>
           )}
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { Logo, Sol, IconeWhatsapp, img } from '../components/Marca.jsx';
@@ -19,12 +19,15 @@ export default function Confirmar() {
     api.verConfirmacao(t).then(setX).catch((e) => setErro(e.message));
   }, [t]);
 
+  // depois de responder, o botão some: o foco vai para o título novo ("Até lá, …!"), que o leitor de tela lê
+  const tituloRef = useRef(null);
   async function responder(resposta) {
     setEnviando(true);
     setErro('');
     try {
       setX(await api.responderConfirmacao(t, resposta, recado));
       setRemarcar(false);
+      setTimeout(() => tituloRef.current?.focus(), 50);
     } catch (e) {
       setErro(e.message);
     } finally {
@@ -58,7 +61,7 @@ export default function Confirmar() {
           {x && (
             <>
               <span className="rotulo-espacado cor-terracota">Seu horário</span>
-              <h1 className="display-m">{x.resposta === 'confirmou' ? `Até lá, ${x.nome}!` : x.resposta === 'remarcar' ? 'Recebemos seu pedido' : `Olá, ${x.nome}!`}</h1>
+              <h1 className="display-m" ref={tituloRef} tabIndex={-1}>{x.resposta === 'confirmou' ? `Até lá, ${x.nome}!` : x.resposta === 'remarcar' ? 'Recebemos seu pedido' : `Olá, ${x.nome}!`}</h1>
               <div className="confirmar__cartao">
                 <span className="confirmar__quando">{x.quando}</span>
                 <strong className="confirmar__hora">{comNumeros(formatarHora(x.hora))}</strong>
@@ -78,7 +81,7 @@ export default function Confirmar() {
                 <div className="form">
                   <label>
                     Quer deixar um recado? (opcional)
-                    <textarea rows={3} maxLength={200} value={recado} onChange={(e) => setRecado(e.target.value)} placeholder="Ex.: prefiro na quinta à tarde" />
+                    <textarea rows={3} name="recado" maxLength={200} value={recado} onChange={(e) => setRecado(e.target.value)} placeholder="Ex.: prefiro na quinta à tarde…" />
                   </label>
                   <button type="button" className="botao botao--cheio" disabled={enviando} onClick={() => responder('remarcar')}>{enviando ? 'Enviando…' : 'Pedir para remarcar'}</button>
                   <button type="button" className="link-acao" onClick={() => setRemarcar(false)}>Voltar</button>

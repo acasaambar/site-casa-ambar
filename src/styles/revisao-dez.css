@@ -1,0 +1,123 @@
+/* ============================================================
+   REVISÃO DE INTERFACE · DEZ/2026 (web-design-guidelines + revisão visual)
+   Site público e área do aluno. Carrega por último (depois de privacidade.css).
+   ============================================================ */
+
+/* o site é só claro: o modo escuro forçado do Android/Samsung não inverte as cores da casa nem os campos */
+:root { color-scheme: only light; }
+
+/* topo fixo (74 px) e barras de baixo não cobrem o que o teclado ou uma âncora alcança */
+html { scroll-padding-top: 96px; }
+@media (max-width: 900px) {
+  html:has(.area-nav) { scroll-padding-bottom: 96px; }
+}
+html:has(.barra-confirmar) { scroll-padding-bottom: 120px; }
+
+/* toque: sem a espera do toque duplo e sem o retângulo azul do Android por cima dos botões em pílula */
+a, button, label, summary, input, select, textarea, [role='tab'], [role='button'] { touch-action: manipulation; }
+a, button, label, summary, [role='tab'], [role='button'] { -webkit-tap-highlight-color: transparent; }
+
+/* iPhone: campo abaixo de 16 px dá zoom ao tocar (estado, parentesco, observações, cupom/vale, recado) */
+@media (max-width: 900px) {
+  .form select, .form textarea, .codigo__linha input, .confirmar textarea { font-size: 16px; }
+}
+
+/* foco do teclado visível nas páginas claras que ainda usavam o âmbar fraco (≈ 2:1 sobre o papel) */
+.privacidade :focus-visible,
+.recibo-pagina :focus-visible,
+.form input:focus-visible,
+.escolha:has(input:focus-visible), .marca:has(input:focus-visible),
+.wh__confirma:has(input:focus-visible) { outline: 2px solid var(--verde); outline-offset: 3px; }
+.form input:focus, .codigo__linha input:focus, .wh__campo input:focus { box-shadow: 0 0 0 3px rgba(111, 120, 77, 0.38); }
+
+/* títulos sem palavra sozinha na última linha */
+.display, .display-m, .display-p, .titulo-secao, .pre-site h1 { text-wrap: balance; }
+
+/* números que se comparam (horários e preços) alinhados */
+.grade, .grade-lista, .precos, .ritual__preco, .aula__hora strong, .oferta__preco, .pagamento__valor, .preco, .detalhes__lista dd,
+.cardapio__economia, .credito__validade, .recibo-folha__itens td, .recibo-folha__total td { font-variant-numeric: tabular-nums; }
+
+/* janelas e caixas que rolam por dentro não arrastam a página de trás */
+.confirmado, .passos-previos, .contrato__texto { overscroll-behavior: contain; }
+.dias, .tabela-rolagem { overscroll-behavior-x: contain; }
+
+/* estados de passar o mouse que faltavam */
+@media (hover: hover) {
+  .abas button:hover { color: var(--verde); border-bottom-color: rgba(47, 56, 33, 0.3); }
+  .filtros button:hover { border-color: rgba(47, 56, 33, 0.5); background: rgba(47, 56, 33, 0.04); }
+  .escolha:hover, .marca:hover { border-color: rgba(47, 56, 33, 0.45); }
+}
+
+/* textos de ajuda com 13 px (regra da casa) e transições só do que muda */
+.wh__confirma { font-size: 13px; transition: border-color var(--rapido), background-color var(--rapido); }
+.wh__check { transition: background-color var(--rapido), border-color var(--rapido), color var(--rapido); }
+.aviso-email p { font-size: 13px; }
+
+/* erro da reserva junto do botão preso embaixo (celular) */
+.barra-confirmar__erro {
+  margin: 0 auto 10px;
+  padding-top: 2px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #F6D3C4;
+}
+
+/* WhatsApp flutuante: some quando o rodapé (que já tem o WhatsApp) aparece; menor no celular */
+.whats--rodape { opacity: 0; transform: translateY(20px) scale(0.9); pointer-events: none; }
+@media (max-width: 560px) {
+  .whats__botao { width: 52px; height: 52px; }
+}
+
+/* menos movimento: janelas e o botão do WhatsApp aparecem sem animação */
+@media (prefers-reduced-motion: reduce) {
+  .confirmado, .passos-previos { animation: none; }
+  .whats, .whats__botao, .whats__rotulo { transition: none; }
+  .pre-site, .pre-site * { animation: none !important; }
+}
+
+/* equipe sem foto: arco no tom da área, com a forma da casa (não parece "faltando") */
+.equipe__sem-foto { display: grid; place-items: center; }
+
+/* topo da página inicial: o que a casa oferece, logo abaixo da frase */
+.hero__servicos {
+  margin: 4px 0 6px;
+  color: var(--creme);
+  font-size: 13px;
+  letter-spacing: 0.26em;
+  line-height: 1.9;
+  text-wrap: balance;
+  animation: surgir 1.6s 0.45s ease both;
+}
+.hero__servicos i { font-style: normal; color: var(--caramelo-claro); margin: 0 0.2em; }
+/* duas duplas que não se quebram: no celular uma por linha (sem ponto sobrando no fim), no computador uma linha só */
+.hero__servicos > span { display: inline-block; white-space: nowrap; }
+@media (max-width: 640px) { .hero__servicos > span { display: block; } .hero__sep { display: none; } }
+@media (prefers-reduced-motion: reduce) { .hero__servicos { animation: none; } }
+
+/* equipe sem foto: monograma dentro de um círculo fino, no tom da área */
+.prof__selo:not(.prof__selo--foto) { background: radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--cor) 78%, #FBF3E2), var(--cor) 72%); }
+.prof__selo:not(.prof__selo--foto) .prof__inicial {
+  display: grid;
+  place-items: center;
+  width: 58%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid rgba(251, 243, 226, 0.45);
+  font-size: clamp(52px, 6vw, 84px);
+  padding-top: 0.08em;
+}
+
+/* Aulas: aviso único do prazo do site e erro com "Tentar de novo" */
+.aulas__prazo { margin: 0 0 18px; }
+.erro-com-acao { display: grid; gap: 10px; justify-items: start; margin-bottom: 16px; }
+.erro-com-acao .erro { margin: 0; }
+
+/* ficha de saúde: "Etapa 2 de 3 · …" recebe o foco ao trocar de etapa; no computador fica só para leitor de tela */
+@media (min-width: 641px) {
+  .passos__legenda { display: block; position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+.passos__legenda:focus { outline: none; }
+
+/* confirmação de check-in/cancelamento em Minhas reservas */
+.aviso--ok { background: #EEF0E2; color: #3C4628; margin-bottom: 16px; }
+.end-site .dica-campo:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -34,7 +34,8 @@ export default function CampoCodigo({ token, planoId, aplicado, aoAplicar, inici
           <p>{aplicado.mensagem}</p>
         </div>
         <div className="codigo__valores">
-          <s>{real(aplicado.valorOriginal)}</s>
+          <s><span className="so-leitor">de </span>{real(aplicado.valorOriginal)}</s>
+          <span className="so-leitor">por </span>
           <strong>{aplicado.valorFinal > 0 ? real(aplicado.valorFinal) : 'Grátis'}</strong>
         </div>
         <button type="button" className="link-sair" onClick={() => { aoAplicar(null); setCodigo(''); }}>remover</button>
@@ -56,10 +57,10 @@ export default function CampoCodigo({ token, planoId, aplicado, aoAplicar, inici
       <label className="codigo__campo">
         <span className="rotulo">Cupom ou vale-presente</span>
         <span className="codigo__linha">
-          <input type="text" value={codigo} autoCapitalize="characters" autoComplete="off" spellCheck="false" placeholder="Digite o código"
+          <input type="text" name="cupom" value={codigo} autoCapitalize="characters" autoComplete="off" spellCheck="false" placeholder="Ex.: AMBAR-XXXX…"
             onChange={(e) => setCodigo(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), aplicar())} />
           <button type="button" className="botao botao--linha botao--p" disabled={conferindo || !codigo.trim()} onClick={aplicar}>
-            {conferindo ? '…' : 'Aplicar'}
+            {conferindo ? 'Conferindo…' : 'Aplicar'}
           </button>
         </span>
       </label>

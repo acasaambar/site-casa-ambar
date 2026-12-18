@@ -53,7 +53,20 @@ export default function Reservar() {
     carregar();
   }, [carregar]);
 
-  if (!aula) return <main className="app"><div className="largura app__corpo">{erro ? <p className="erro" role="alert">{erro}</p> : <Carregando />}</div></main>;
+  if (!aula) {
+    return (
+      <main className="app">
+        <div className="largura app__corpo">
+          {erro ? (
+            <>
+              <p className="erro" role="alert">{erro}</p>
+              <Link to="/aulas" className="botao botao--linha">Voltar às aulas</Link>
+            </>
+          ) : <Carregando />}
+        </div>
+      </main>
+    );
+  }
 
   const yoga = aula.modalidade === 'Yoga';
   const livres = aula.capacidade - aula.ocupadosQtd;
@@ -201,7 +214,8 @@ export default function Reservar() {
       </div>
 
       <div className="largura app__corpo">
-        {erro && <p className="erro" role="alert">{erro}</p>}
+        {/* o aviso para leitor de tela sai na barra de baixo, perto do botão; este fica para quem rolar até o topo */}
+        {erro && <p className="erro">{erro}</p>}
 
         {yoga ? (
           <>
@@ -271,6 +285,8 @@ export default function Reservar() {
       </div>
 
       <div className="barra-confirmar">
+        {/* erro ao reservar (ex.: o tapete foi pego agora): aparece junto do botão, que fica preso embaixo no celular */}
+        {erro && <p className="largura barra-confirmar__erro" role="alert">{erro}</p>}
         <div className="largura barra-confirmar__in">
           <div>
             {yoga ? (

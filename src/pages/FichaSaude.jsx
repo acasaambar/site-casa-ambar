@@ -61,8 +61,9 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
   }, [token, temFicha]);
 
   const aviso = (...nomes) => (erro && nomes.includes(erroNome) ? <p className="erro erro--campo" role="alert">{erro}</p> : null);
-  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const set = (k, v) => { setMexeu(true); setF((x) => ({ ...x, [k]: v })); };
   const campo = (k, mascara) => ({
+    name: k,
     value: f[k],
     onChange: (e) => set(k, mascara ? mascara(e.target.value) : e.target.value),
   });
@@ -95,6 +96,32 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
     if (erro && !formRef.current?.querySelector('[aria-invalid="true"]')) erroRef.current?.scrollIntoView({ behavior: rolagemSuave(), block: 'center' });
   }, [erro]);
 
+  // nova etapa começa do topo. Antes de contratar plano a ficha fica numa janela com rolagem própria
+  // (.passos-previos): rolar a página de trás deixava a etapa seguinte aberta no fim
+  const legendaRef = useRef(null);
+  const trocouEtapa = useRef(false);
+  function irAoTopo() {
+    const caixa = formRef.current?.closest('.passos-previos');
+    if (caixa) caixa.scrollTo({ top: 0 });
+    else window.scrollTo({ top: 0 });
+    trocouEtapa.current = true;
+  }
+  // e o foco vai para "Etapa 2 de 3 · …" (o leitor de tela anuncia a etapa nova)
+  useEffect(() => {
+    if (!trocouEtapa.current) return;
+    trocouEtapa.current = false;
+    legendaRef.current?.focus({ preventScroll: true });
+  }, [etapa]);
+
+  // ficha começada e ainda não enviada: avisa antes de fechar ou recarregar a página
+  const [mexeu, setMexeu] = useState(false);
+  useEffect(() => {
+    if (!mexeu || feito) return undefined;
+    const avisar = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
+    window.addEventListener('beforeunload', avisar);
+    return () => window.removeEventListener('beforeunload', avisar);
+  }, [mexeu, feito]);
+
   async function avancar(e) {
     e.preventDefault();
     const [msg = '', nome = ''] = validar(etapa);
@@ -105,7 +132,7 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
     if (msg) return;
     if (etapa < ETAPAS.length - 1) {
       setEtapa(etapa + 1);
-      window.scrollTo({ top: 0 });
+      irAoTopo();
       return;
     }
     setEnviando(true);
@@ -182,7 +209,7 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
             </li>
           ))}
         </ol>
-        <p className="passos__legenda">Etapa {etapa + 1} de {ETAPAS.length} · {ETAPAS[etapa].titulo}</p>
+        <p className="passos__legenda" ref={legendaRef} tabIndex={-1}>Etapa {etapa + 1} de {ETAPAS.length} · {ETAPAS[etapa].titulo}</p>
         {anterior && (
           <p className="ficha__anterior">
             <Sol tamanho={14} />
@@ -216,7 +243,7 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
                 </label>
                 <label>
                   Telefone
-                  <input type="tel" name="emergencia_telefone" inputMode="numeric" placeholder="(85) 90000-0000" {...campo('emergencia_telefone', mascaraTelefone)} />
+                  <input type="tel" name="emergencia_telefone" autoComplete="off" inputMode="numeric" placeholder="(85) 90000-0000" {...campo('emergencia_telefone', mascaraTelefone)} />
                 </label>
               </div>
               {aviso('emergencia_parentesco', 'emergencia_telefone')}
@@ -266,6 +293,8 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
                       <label key={c} className={`marca ${ok ? 'marcada' : ''}`}>
                         <input
                           type="checkbox"
+                          name="comorbidades"
+                          value={c}
                           checked={ok}
                           onChange={() => set('comorbidades', ok ? f.comorbidades.filter((x) => x !== c) : [...f.comorbidades, c])}
                         />
@@ -281,11 +310,11 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
 
                 <div className="duas-colunas">
                   <div className="grupo">
-                    <span className="grupo__titulo">Está gestante?</span>
-                    <div className="sim-nao">
+                    <span className="grupo__titulo" id="gestante-t">Está gestante?</span>
+                    <div className="sim-nao" role="radiogroup" aria-labelledby="gestante-t">
                       {[['sim', 'Sim'], ['nao', 'Não'], ['nao se aplica', 'Não se aplica']].map(([v, t]) => (
                         <label key={v} className={`escolha ${f.gestante === v ? 'marcada' : ''}`}>
-                          <input type="radio" name="gestante" checked={f.gestante === v} onChange={() => set('gestante', v)} />
+                          <input type="radio" name="gestante" value={v} checked={f.gestante === v} onChange={() => set('gestante', v)} />
                           {t}
                         </label>
                       ))}
@@ -299,11 +328,11 @@ export default function FichaSaude({ embutida = false, aoConcluir, rotulo = '', 
                     )}
                   </div>
                   <div className="grupo">
-                    <span className="grupo__titulo">Pratica atividade física regularmente?</span>
-                    <div className="sim-nao">
+                    <span className="grupo__titulo" id="atividade-t">Pratica atividade física regularmente?</span>
+                    <div className="sim-nao" role="radiogroup" aria-labelledby="atividade-t">
                       {[['sim', 'Sim'], ['nao', 'Não']].map(([v, t]) => (
                         <label key={v} className={`escolha ${f.atividade_regular === v ? 'marcada' : ''}`}>
-                          <input type="radio" name="atividade" checked={f.atividade_regular === v} onChange={() => set('atividade_regular', v)} />
+                          <input type="radio" name="atividade" value={v} checked={f.atividade_regular === v} onChange={() => set('atividade_regular', v)} />
                           {t}
                         </label>
                       ))}

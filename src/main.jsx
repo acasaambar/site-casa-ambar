@@ -14,6 +14,8 @@ import './styles/site-revisao.css';
 import './styles/aluno-revisao.css';
 // Política de Privacidade e aceite no cadastro
 import './styles/privacidade.css';
+// Revisão de dez/2026 (foco, zoom do iPhone, números, toque, rolagem, WhatsApp flutuante)
+import './styles/revisao-dez.css';
 import App from './App.jsx';
 import ErroTela from './components/ErroTela.jsx';
 import { EXTERNOS } from './externos.js';

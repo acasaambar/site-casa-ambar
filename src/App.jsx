@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './lib/auth.jsx';
 import { Header, Footer } from './components/Layout.jsx';
@@ -32,10 +32,22 @@ function Protegida({ children }) {
 
 function TopoAoNavegar() {
   const { pathname } = useLocation();
+  const primeira = useRef(true);
   useEffect(() => {
     // chaves obrigatórias: no Chrome novo o scrollTo devolve uma Promise,
     // e o React tentaria usá-la como função de limpeza (erro "l is not a function")
     window.scrollTo(0, 0);
+    // trocou de página no site: o foco vai para o conteúdo novo (senão fica no link clicado, que some,
+    // e quem usa leitor de tela não percebe a troca). Na primeira abertura e na bancada, não mexe.
+    if (primeira.current) { primeira.current = false; return; }
+    if (pathname.startsWith('/bancada')) return;
+    const t = setTimeout(() => {
+      const m = document.querySelector('main');
+      if (!m || m.contains(document.activeElement)) return;
+      m.setAttribute('tabindex', '-1');
+      m.focus({ preventScroll: true });
+    }, 60);
+    return () => clearTimeout(t);
   }, [pathname]);
   return null;
 }

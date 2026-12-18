@@ -8,6 +8,12 @@ import { DIAS_CURTOS, MESES, apontarCampo, dataDeIso, formatarHora, horaFim, ini
 import { ENDERECO_VAZIO, faltaNoEndereco, campoFaltandoNoEndereco } from '../lib/clientes.js';
 import { EnderecoSite } from '../components/EnderecoSite.jsx';
 import { CONFIG } from '../config.js';
+import { teclasDeAbas } from '../lib/abas.js';
+
+// o servidor diz se a aula está dentro do prazo do site (Ajustes); sem a marca, a tela faz a mesma conta
+const foraDoPrazoDe = (aula) => aula.foraDoPrazo ?? (CONFIG.reservarAteHorasAntes > 0 && inicioDaAula(aula).getTime() - Date.now() < CONFIG.reservarAteHorasAntes * 3600e3);
+// cartão que pede "Falar com a recepção" por causa do prazo (não reservada, não encerrada, não só da recepção)
+const pedeRecepcaoPeloPrazo = (a) => !a.minhaReserva && !a.soRecepcao && inicioDaAula(a) >= new Date() && foraDoPrazoDe(a);
 
 export default function Aulas() {
   const { token, aluno, expirou } = useAuth();
@@ -16,6 +22,7 @@ export default function Aulas() {
   const [erro, setErro] = useState('');
   const [dia, setDia] = useState(null);
   const [filtro, setFiltro] = useState('Todas');
+  const [tentativa, setTentativa] = useState(0);
 
   useEffect(() => {
     api
@@ -31,11 +38,15 @@ export default function Aulas() {
           nav('/entrar', { state: { de: '/aulas' } });
         } else setErro(e.message);
       });
-  }, [token, expirou, nav]);
+  }, [token, expirou, nav, tentativa]);
 
   const dias = useMemo(() => [...new Set((aulas || []).map((a) => a.data))], [aulas]);
   const doDia = (aulas || []).filter((a) => a.data === dia && (filtro === 'Todas' || a.modalidade === filtro));
   const reservadas = (aulas || []).filter((x) => x.minhaReserva).length;
+  // várias aulas do dia dentro do prazo: um aviso só no topo, em vez de repetir em cada cartão
+  const noPrazo = doDia.filter(pedeRecepcaoPeloPrazo);
+  const avisoAgrupado = noPrazo.length >= 2;
+  const prazoHoras = noPrazo[0]?.prazoHoras ?? CONFIG.reservarAteHorasAntes;
 
   return (
     <main className="app">
@@ -55,16 +66,21 @@ export default function Aulas() {
       <AvisoEmail />
       <AvisoEndereco />
       <div className="largura app__corpo">
-        {erro && <p className="erro" role="alert">{erro}</p>}
+        {erro && (
+          <div className="erro-com-acao">
+            <p className="erro" role="alert">{erro}</p>
+            <button type="button" className="botao botao--linha botao--pequeno" onClick={() => { setErro(''); setTentativa((n) => n + 1); }}>Tentar de novo</button>
+          </div>
+        )}
         {!aulas && !erro && <Carregando />}
 
         {aulas && (
           <>
-            <div className="dias" role="tablist" aria-label="Escolha o dia">
+            <div className="dias" role="tablist" aria-label="Escolha o dia" onKeyDown={teclasDeAbas}>
               {dias.map((d) => {
                 const dt = dataDeIso(d);
                 return (
-                  <button key={d} type="button" role="tab" aria-selected={d === dia} className="dia" onClick={() => setDia(d)}>
+                  <button key={d} type="button" role="tab" aria-selected={d === dia} aria-controls="aulas-do-dia" tabIndex={d === dia ? 0 : -1} className="dia" onClick={() => setDia(d)}>
                     <span className="dia__sem">{DIAS_CURTOS[dt.getDay()]}</span>
                     <span className="dia__num">{dt.getDate()}</span>
                     <span className="dia__mes">{MESES[dt.getMonth()]}</span>
@@ -88,6 +104,13 @@ export default function Aulas() {
               )}
             </div>
 
+            {avisoAgrupado && (
+              <p className="aviso aulas__prazo">
+                Aulas que começam em menos de {prazoHoras} h só são marcadas pela recepção. Toque em <strong>Falar com a recepção</strong> na aula que você quer.
+              </p>
+            )}
+
+            <div id="aulas-do-dia" role="tabpanel" aria-label={dia ? `Aulas de ${DIAS_CURTOS[dataDeIso(dia).getDay()]}, ${dataDeIso(dia).getDate()} de ${MESES[dataDeIso(dia).getMonth()]}` : 'Aulas'}>
             {doDia.length === 0 ? (
               <div className="vazio-estado">
                 <Forma nome="equilibrio" tamanho={70} cor="var(--caramelo)" />
@@ -95,9 +118,10 @@ export default function Aulas() {
               </div>
             ) : (
               <ul className="lista-aulas">
-                {doDia.map((a) => <ItemAula key={a.id} aula={a} token={token} aoMudar={(x) => setAulas((l) => l.map((y) => (y.id === a.id ? { ...y, ...x } : y)))} />)}
+                {doDia.map((a) => <ItemAula key={a.id} aula={a} token={token} semAvisoDePrazo={avisoAgrupado} aoMudar={(x) => setAulas((l) => l.map((y) => (y.id === a.id ? { ...y, ...x } : y)))} />)}
               </ul>
             )}
+            </div>
           </>
         )}
       </div>
@@ -105,14 +129,13 @@ export default function Aulas() {
   );
 }
 
-function ItemAula({ aula, token, aoMudar }) {
+function ItemAula({ aula, token, aoMudar, semAvisoDePrazo }) {
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState('');
   const livres = aula.capacidade - aula.ocupadosQtd;
   const passou = inicioDaAula(aula) < new Date();
   const lotada = livres <= 0;
-  // o servidor diz se a aula está dentro do prazo (Ajustes); sem a marca, a tela faz a mesma conta
-  const foraDoPrazo = aula.foraDoPrazo ?? (CONFIG.reservarAteHorasAntes > 0 && inicioDaAula(aula).getTime() - Date.now() < CONFIG.reservarAteHorasAntes * 3600e3);
+  const foraDoPrazo = foraDoPrazoDe(aula);
   const yoga = aula.modalidade === 'Yoga';
   const unidade = yoga ? (livres === 1 ? 'tapete livre' : 'tapetes livres') : livres === 1 ? 'vaga' : 'vagas';
 
@@ -134,7 +157,7 @@ function ItemAula({ aula, token, aoMudar }) {
     acao = (
       <div className="aula__espera">
         <a className="botao botao--pequeno botao--linha" href={`https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent(texto)}`} target="_blank" rel="noreferrer">Falar com a recepção</a>
-        <span className="aula__espera-aviso">Pelo site, só com {aula.prazoHoras ?? CONFIG.reservarAteHorasAntes} h de antecedência</span>
+        {!semAvisoDePrazo && <span className="aula__espera-aviso">Pelo site, só com {aula.prazoHoras ?? CONFIG.reservarAteHorasAntes} h de antecedência</span>}
       </div>
     );
   } else if (lotada) {
@@ -272,8 +295,8 @@ function AvisoEmail() {
           <p>Assim você recupera a senha pelo e-mail, sem precisar chamar a recepção.</p>
         </div>
         <div className="codigo__linha">
-          <input type="email" autoComplete="email" placeholder="seu@email.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="E-mail" />
-          <button type="submit" className="botao botao--cheio botao--p" disabled={salvando}>{salvando ? '…' : 'Salvar'}</button>
+          <input type="email" name="email" autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="seu@email.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="E-mail" />
+          <button type="submit" className="botao botao--cheio botao--p" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</button>
         </div>
         {erro && <p className="erro" role="alert">{erro}</p>}
       </form>

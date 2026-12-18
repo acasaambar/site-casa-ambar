@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { abrirAbaPagamento, fecharAba, seguirParaPagamento } from '../lib/pagamento.js';
@@ -13,11 +13,12 @@ import Dialogo from '../components/Dialogo.jsx';
 import ExigenciasPlano from '../components/ExigenciasPlano.jsx';
 import { comNumeros } from '../components/Num.jsx';
 import { rolagemSuave } from '../lib/movimento.js';
+import { teclasDeAbas } from '../lib/abas.js';
 
 const real = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const realCurto = (v) => {
   const n = Number(v || 0);
-  return Number.isInteger(n) ? `R$ ${n.toLocaleString('pt-BR')}` : real(n);
+  return Number.isInteger(n) ? `R$\u00a0${n.toLocaleString('pt-BR')}` : real(n);
 };
 const dataCurta = (iso) => {
   if (!iso) return '';
@@ -44,6 +45,13 @@ export default function MeuPlano() {
   const [indo, setIndo] = useState(false);
   const [desconto, setDesconto] = useState(null);
   const [comprado, setComprado] = useState(null);
+  // fechar a compra limpa também o cupom/vale aplicado (senão o próximo plano abria com o desconto do anterior)
+  const fecharCompra = () => { setEscolhido(null); setDesconto(null); };
+  // erro (compra, remover pagamento): leva a pessoa até a mensagem, que fica no topo da página
+  const erroRef = useRef(null);
+  useEffect(() => {
+    if (erro) erroRef.current?.scrollIntoView({ behavior: rolagemSuave(), block: 'center' });
+  }, [erro]);
 
   const carregar = useCallback(
     () =>
@@ -87,14 +95,16 @@ export default function MeuPlano() {
       fecharAba(aba);
       setIndo(false);
       // ficha ou contrato faltando (ex.: o aceite venceu): volta para esse passo
-      if (e.codigo === 'FICHA' || e.codigo === 'CONTRATO') { setPrevio(escolhido); setEscolhido(null); return; }
+      if (e.codigo === 'FICHA' || e.codigo === 'CONTRATO') { setPrevio(escolhido); fecharCompra(); return; }
       setErro(e.message);
-      setEscolhido(null);
+      fecharCompra();
     }
   }
 
   const [removendo, setRemovendo] = useState('');
   async function descartar(p) {
+    if (!window.confirm(`Remover o pagamento não concluído de ${p.descricao}? Se você já pagou, não remova: fale com a recepção.`)) return;
+    setErro('');
     setRemovendo(p.orderNsu);
     try {
       await api.descartarPagamento(token, p.orderNsu);
@@ -131,7 +141,7 @@ export default function MeuPlano() {
       <AreaNav />
 
       <div className="largura app__corpo plano">
-        {erro && <p className="erro erro--destaque" role="alert">{erro}</p>}
+        {erro && <p className="erro erro--destaque" role="alert" ref={erroRef}>{erro}</p>}
         {!dados && !erro && <Carregando />}
 
         {dados && (
@@ -196,13 +206,16 @@ export default function MeuPlano() {
             <section className="plano__secao">
               <h2 className="titulo-secao"><Sol tamanho={14} /> Planos e aulas</h2>
 
-              <div className="modalidades" role="tablist" aria-label="Modalidade">
+              <div className="modalidades" role="tablist" aria-label="Modalidade" onKeyDown={teclasDeAbas}>
                 {Object.entries(MODALIDADES).map(([nome, m]) => (
                   <button
                     key={nome}
                     type="button"
                     role="tab"
+                    id={`aba-${m.cor}`}
                     aria-selected={modalidade === nome}
+                    aria-controls="cardapio"
+                    tabIndex={modalidade === nome ? 0 : -1}
                     className={`modalidade modalidade--${m.cor}`}
                     onClick={() => setModalidade(nome)}
                   >
@@ -219,7 +232,7 @@ export default function MeuPlano() {
                   <p>Os planos estão sendo atualizados. Para comprar agora, fale com a recepção pelo WhatsApp {CONFIG.telefone}.</p>
                 </div>
               ) : (
-                <div className={`cardapio cardapio--${MODALIDADES[modalidade].cor}`}>
+                <div className={`cardapio cardapio--${MODALIDADES[modalidade].cor}`} id="cardapio" role="tabpanel" aria-labelledby={`aba-${MODALIDADES[modalidade].cor}`}>
                   <header className="cardapio__cabeca">
                     <span className="rotulo-espacado">Casa Âmbar</span>
                     <h3 className="display-m">{modalidade}</h3>
@@ -234,7 +247,7 @@ export default function MeuPlano() {
                         {avulsa.bonus && <span className="selo-bonus">{avulsa.bonus.texto}</span>}
                       </div>
                       <span className="cardapio__pontos" aria-hidden="true" />
-                      <button type="button" className="preco" onClick={() => setEscolhido(avulsa)}>
+                      <button type="button" className="preco" onClick={() => setEscolhido(avulsa)} aria-label={rotuloPreco('Aula avulsa', avulsa)}>
                         <Preco p={avulsa} fmt={realCurto} />
                       </button>
                     </div>
@@ -254,12 +267,12 @@ export default function MeuPlano() {
                           <span role="rowheader" className="cardapio__item">{f}x na semana</span>
                           <span role="cell" className="cardapio__celula" data-rotulo="Mensal">
                             {m ? (
-                              <button type="button" className="preco" onClick={() => escolher(m)}><Preco p={m} fmt={realCurto} /></button>
+                              <button type="button" className="preco" onClick={() => escolher(m)} aria-label={rotuloPreco(`Plano mensal, ${f}x na semana`, m)}><Preco p={m} fmt={realCurto} /></button>
                             ) : <span className="cardapio__traco">—</span>}
                           </span>
                           <span role="cell" className="cardapio__celula" data-rotulo="Trimestral">
                             {t ? (
-                              <button type="button" className="preco preco--destaque" onClick={() => escolher(t)}>
+                              <button type="button" className="preco preco--destaque" onClick={() => escolher(t)} aria-label={rotuloPreco(`Plano trimestral, ${f}x na semana`, t, 3)}>
                                 <Preco p={t} fmt={(v) => realCurto(v / 3)} /><small>/mês</small>
                               </button>
                             ) : <span className="cardapio__traco">—</span>}
@@ -316,7 +329,7 @@ export default function MeuPlano() {
                         </span>
                       </div>
                       <span className="pagamento__valor">{real(p.valor)}</span>
-                      <span className={`status status--${p.status}`}>{p.status === 'pago' ? 'Pago' : p.status === 'pendente' ? 'Pendente' : p.status}</span>
+                      <span className={`status status--${p.status}`}>{STATUS_PAGAMENTO[p.status] || p.status}</span>
                       <div className="pagamento__acoes">
                         {p.status === 'pendente' && p.link && <a className="link-acao" href={p.link} target="_blank" rel="noreferrer">Pagar agora</a>}
                         {p.status === 'pendente' && (
@@ -352,7 +365,7 @@ export default function MeuPlano() {
 
       {/* ---------- CONFIRMAÇÃO ANTES DE PAGAR ---------- */}
       {escolhido && (
-        <Dialogo className="confirmado" aria-labelledby="compra-titulo" aoFechar={indo ? undefined : () => { setEscolhido(null); setDesconto(null); }} onClick={(e) => e.target === e.currentTarget && !indo && setEscolhido(null)}>
+        <Dialogo className="confirmado" aria-labelledby="compra-titulo" aoFechar={indo ? undefined : fecharCompra} onClick={(e) => e.target === e.currentTarget && !indo && fecharCompra()}>
           <div className="confirmado__caixa compra">
             <Sol tamanho={44} className="cor-caramelo" />
             <span className="rotulo-espacado cor-terracota">{escolhido.modalidade}</span>
@@ -421,7 +434,7 @@ export default function MeuPlano() {
                 </ol>
               </>
             )}
-            <button type="button" className="link-sair" disabled={indo} onClick={() => { setEscolhido(null); setDesconto(null); }}>Voltar</button>
+            <button type="button" className="link-sair" disabled={indo} onClick={fecharCompra}>Voltar</button>
           </div>
         </Dialogo>
       )}
@@ -474,12 +487,12 @@ function Resgatar({ token, inicial, aoResgatar }) {
         <strong>Tenho um vale-presente</strong>
         <p>Recebeu um vale da Casa Âmbar? Digite o código para usar.</p>
         <div className="codigo__linha">
-          <input type="text" value={codigo} placeholder="AMBAR-XXXX-XXXX" autoCapitalize="characters" autoComplete="off" spellCheck="false"
+          <input type="text" name="vale" value={codigo} placeholder="Ex.: AMBAR-XXXX-XXXX" autoCapitalize="characters" autoComplete="off" spellCheck="false"
             onChange={(e) => setCodigo(e.target.value.toUpperCase())} aria-label="Código do vale-presente" />
-          <button type="submit" className="botao botao--cheio botao--p" disabled={enviando}>{enviando ? '…' : 'Usar vale'}</button>
+          <button type="submit" className="botao botao--cheio botao--p" disabled={enviando}>{enviando ? 'Conferindo…' : 'Usar vale'}</button>
         </div>
         {erro && <p className="erro" role="alert">{erro}</p>}
-        {ok && <p className="aviso">{ok.mensagem}</p>}
+        {ok && <p className="aviso" role="status">{ok.mensagem}</p>}
       </div>
     </form>
   );
@@ -496,6 +509,8 @@ function Wellhub({ info, token, aoAtivar }) {
   async function ativar(e) {
     e.preventDefault();
     setErro('');
+    if (id.length < 6) return setErro('Digite o seu ID Wellhub (o número que fica no app, em Perfil).');
+    if (!confirmo) return setErro('Marque a confirmação do seu plano Wellhub para continuar.');
     setSalvando(true);
     try {
       await api.ativarWellhub(token, id, confirmo);
@@ -562,7 +577,7 @@ function Wellhub({ info, token, aoAtivar }) {
       <div className="wh__form">
         <label className="wh__campo">
           <span className="rotulo">Seu ID Wellhub</span>
-          <input type="text" inputMode="numeric" autoComplete="off" value={id} onChange={(e) => setId(e.target.value.replace(/\D/g, '').slice(0, 20))} placeholder="0000 0000 0000" />
+          <input type="text" name="wellhub" inputMode="numeric" autoComplete="off" value={id} onChange={(e) => setId(e.target.value.replace(/\D/g, '').slice(0, 20))} placeholder="0000 0000 0000" />
           <small>Abra o app Wellhub → Perfil → copie o número do ID.</small>
         </label>
         <label className={`wh__confirma${confirmo ? ' wh__confirma--ok' : ''}`}>
@@ -571,7 +586,7 @@ function Wellhub({ info, token, aoAtivar }) {
           <span>Meu plano é <strong>{info.planoMinimo} ou superior</strong> e vou fazer o check-in no app ao chegar.</span>
         </label>
         {erro && <p className="erro" role="alert">{erro}</p>}
-        <button type="submit" className="botao botao--cheio wh__botao" disabled={salvando || id.length < 6 || !confirmo}>
+        <button type="submit" className="botao botao--cheio wh__botao" disabled={salvando}>
           {salvando ? 'Ativando…' : 'Ativar meu Wellhub'}
         </button>
         <p className="wh__rodape">A recepção confirma seu plano no primeiro check-in. Enquanto isso, você já pode reservar.</p>
@@ -580,8 +595,16 @@ function Wellhub({ info, token, aoAtivar }) {
   );
 }
 
+const STATUS_PAGAMENTO = { pago: 'Pago', pendente: 'Pendente', expirado: 'Não concluído', estornado: 'Estornado', cancelado: 'Cancelado', descartado: 'Removido', excluido: 'Removido' };
+
+// nome do botão de preço para leitor de tela ("Plano mensal, 2x na semana: R$ 350"); trimestral mostra o valor por mês
+function rotuloPreco(nome, p, meses = 1) {
+  const valor = (v) => real(v / meses) + (meses > 1 ? ' por mês' : '');
+  return p.promocao ? `${nome}: de ${valor(p.preco)} por ${valor(p.promocao.preco)}` : `${nome}: ${valor(p.preco)}`;
+}
+
 // preço do cardápio: mostra o valor riscado quando há promoção no site
 function Preco({ p, fmt }) {
   if (!p.promocao) return <>{fmt(p.preco)}</>;
-  return <><s className="preco__de">{fmt(p.preco)}</s> {fmt(p.promocao.preco)}</>;
+  return <><s className="preco__de"><span className="so-leitor">de </span>{fmt(p.preco)}</s> <span className="so-leitor">por </span>{fmt(p.promocao.preco)}</>;
 }

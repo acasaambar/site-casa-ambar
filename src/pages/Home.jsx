@@ -84,7 +84,9 @@ export default function Home() {
             <span className="so-leitor"> · Yoga, Pilates, Estética e Fisioterapia na Aldeota, Fortaleza</span>
           </h1>
           <p className="script hero__frase">harmonia em estado natural</p>
-          <p className="rotulo hero__desde">desde 26</p>
+          {/* quem chega lê na hora o que a casa oferece e onde fica */}
+          <p className="rotulo hero__servicos"><span>Yoga <i aria-hidden="true">·</i> Pilates</span> <i className="hero__sep" aria-hidden="true">·</i> <span>Estética <i aria-hidden="true">·</i> Fisioterapia</span></p>
+          <p className="rotulo hero__desde">Aldeota · Fortaleza</p>
           <div className="hero__botoes">
             <Link to="/entrar" className="botao botao--ambar">Reservar minha aula</Link>
             <a href="#conceito" className="botao botao--linha-clara" onClick={(e) => { e.preventDefault(); document.getElementById('conceito').scrollIntoView({ behavior: rolagemSuave() }); }}>
@@ -169,7 +171,7 @@ export default function Home() {
                         <th scope="row">{formatarHora(h)}</th>
                         {diasYoga.map((d) => {
                           const g = yoga.find((x) => x.dia === d && x.hora === h);
-                          return <td key={d}>{g ? g.professor : <span className="vazio">·</span>}</td>;
+                          return <td key={d}>{g ? g.professor : <><span className="vazio" aria-hidden="true">·</span><span className="so-leitor">sem aula</span></>}</td>;
                         })}
                       </tr>
                     ))}
@@ -239,7 +241,7 @@ export default function Home() {
                     <img src={img(`equipe/${foto}.jpg`)} srcSet={`${img(`equipe/${foto}-360.jpg`)} 360w, ${img(`equipe/${foto}.jpg`)} 600w`}
                       sizes="(max-width: 700px) 45vw, 25vw" width="600" height="800" alt={`Retrato de ${nome}`} loading="lazy" decoding="async" />
                   ) : (
-                    <span className="prof__inicial">{nome[0]}</span>
+                    <span className="prof__inicial" aria-hidden="true">{nome[0]}</span>
                   )}
                   <Forma nome={forma} tamanho={34} cor="var(--creme)" className="prof__forma" />
                 </div>

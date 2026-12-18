@@ -14,6 +14,16 @@ export default function WhatsFlutuante() {
     return () => clearTimeout(t);
   }, []);
 
+  // rodapé na tela: o botão some (o rodapé já tem o WhatsApp, e o botão cobria os links e a assinatura)
+  const [noRodape, setNoRodape] = useState(false);
+  useEffect(() => {
+    const rodape = document.querySelector('footer.rodape');
+    if (!rodape || typeof IntersectionObserver === 'undefined') return undefined;
+    const obs = new IntersectionObserver(([e]) => setNoRodape(e.isIntersecting), { threshold: 0.05 });
+    obs.observe(rodape);
+    return () => obs.disconnect();
+  }, [pathname]);
+
   // na tela de reserva existe a barra de confirmar embaixo: o botão sobe
   const elevado = pathname.startsWith('/aula/');
   // área do aluno: no tablet e no celular o botão some (cobria tapetes, botões e campos);
@@ -26,11 +36,12 @@ export default function WhatsFlutuante() {
   return (
     <aside aria-label="Atendimento por WhatsApp">
       <a
-        className={`whats ${visivel ? 'whats--visivel' : ''} ${elevado ? 'whats--elevado' : ''} ${naArea ? 'whats--area' : ''} ${noFormulario ? 'whats--form' : ''}`}
+        className={`whats ${visivel ? 'whats--visivel' : ''} ${elevado ? 'whats--elevado' : ''} ${naArea ? 'whats--area' : ''} ${noFormulario ? 'whats--form' : ''} ${noRodape ? 'whats--rodape' : ''}`}
         href={`https://wa.me/${CONFIG.whatsapp}?text=${texto}`}
         target="_blank"
         rel="noreferrer"
         aria-label={`Conversar no WhatsApp ${CONFIG.telefone}`}
+        tabIndex={noRodape ? -1 : undefined}
       >
         <span className="whats__rotulo">Fale com a gente</span>
         <span className="whats__botao">

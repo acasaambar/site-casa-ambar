@@ -61,7 +61,7 @@ export default function Recibo() {
                         {i.nome}{i.qtd > 1 ? ` × ${i.qtd}` : ''}
                         {(i.obs || i.profissional) && <small>{[i.obs, i.profissional && `com ${i.profissional}`].filter(Boolean).join(' · ')}</small>}
                       </td>
-                      <td>{i.desconto > 0 && <s>{real(i.preco)}</s>}{real(i.total)}</td>
+                      <td>{i.desconto > 0 && <><s><span className="so-leitor">de </span>{real(i.preco)}</s><span className="so-leitor"> por </span></>}{real(i.total)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { Logo, Forma, Sol, IconeWhatsapp, img } from '../components/Marca.jsx';
-import { mascaraCPF, cpfValido, soDigitos } from '../lib/util.js';
+import { apontarCampo, mascaraCPF, cpfValido, soDigitos } from '../lib/util.js';
 import { CONFIG } from '../config.js';
 import { problemaSenha } from './Entrar.jsx';
 import { CampoSenha, ConfereSenha } from '../components/CampoSenha.jsx';
@@ -74,7 +74,7 @@ export function EsqueciSenha() {
           <form onSubmit={enviar} noValidate className="form">
             <label>
               CPF
-              <input type="text" inputMode="numeric" autoComplete="username" placeholder="000.000.000-00" value={cpf}
+              <input type="text" name="cpf" inputMode="numeric" autoComplete="username" placeholder="000.000.000-00" value={cpf}
                 onChange={(e) => setCpf(mascaraCPF(e.target.value))} />
             </label>
             {verif.aviso && <p className="aviso-verificacao" role="status">{verif.aviso}</p>}
@@ -113,8 +113,11 @@ export function NovaSenha() {
     e.preventDefault();
     setErro('');
     const p = problemaSenha(s1);
-    if (p) return setErro(p);
-    if (s1 !== s2) return setErro('As senhas não conferem.');
+    // o aviso marca o campo e leva até ele
+    const falhar = (msg, nome) => { setErro(msg); apontarCampo(e.currentTarget, nome); };
+    apontarCampo(e.currentTarget, '');
+    if (p) return falhar(p, 'nova');
+    if (s1 !== s2) return falhar('As senhas não conferem.', 'nova2');
     setEnviando(true);
     try {
       const r = await api.novaSenha(t, s1);
@@ -144,7 +147,7 @@ export function NovaSenha() {
       ) : erroLink ? (
         <div className="senha-ok">
           <Forma nome="sutileza" tamanho={56} cor="var(--terracota)" />
-          <h1 className="display-m">Link expirado</h1>
+          <h1 className="display-m">{/incompleto/i.test(erroLink) ? 'Link incompleto' : /venc|expir/i.test(erroLink) ? 'Link expirado' : 'Link indisponível'}</h1>
           <p className="entrar__sub">{erroLink}</p>
           <Link className="botao botao--linha" to="/esqueci-senha">Pedir um novo link</Link>
           {/* o link vencido não diz de quem era: a equipe pede o novo pela tela de entrada da bancada (pelo e-mail, não pelo CPF) */}
@@ -163,14 +166,14 @@ export function NovaSenha() {
           <form onSubmit={enviar} noValidate className="form">
             <label>
               Nova senha
-              <CampoSenha autoComplete="new-password" value={s1} onChange={(e) => setS1(e.target.value)} />
+              <CampoSenha name="nova" autoComplete="new-password" value={s1} onChange={(e) => setS1(e.target.value)} />
             </label>
             <ul className="regras-senha" aria-label="Requisitos da senha">
               {regras.map(([r, ok]) => <li key={r} className={ok ? 'ok' : ''}>{ok ? '✓' : '·'} {r}</li>)}
             </ul>
             <label>
               Repita a senha
-              <CampoSenha autoComplete="new-password" value={s2} onChange={(e) => setS2(e.target.value)} />
+              <CampoSenha name="nova2" autoComplete="new-password" value={s2} onChange={(e) => setS2(e.target.value)} />
               <ConfereSenha senha={s1} confirmacao={s2} regras={false} />
             </label>
             {erro && <p className="erro" role="alert">{erro}</p>}
@@ -197,7 +200,7 @@ export function Descadastrar() {
       <h1 className="display-m">{estado.carregando ? 'Um momento…' : estado.erro ? 'Não deu certo' : 'Pronto'}</h1>
       {estado.erro && <p className="entrar__sub">{estado.erro} Se quiser, fale com a gente pelo WhatsApp.</p>}
       {estado.nome !== undefined && !estado.erro && (
-        <p className="entrar__sub">{estado.nome ? `${estado.nome}, você` : 'Você'} não vai mais receber e-mails de campanhas da Casa Âmbar. Lembretes dos seus horários e avisos da sua conta continuam chegando.</p>
+        <p className="entrar__sub" role="status">{estado.nome ? `${estado.nome}, você` : 'Você'} não vai mais receber e-mails de campanhas da Casa Âmbar. Lembretes dos seus horários e avisos da sua conta continuam chegando.</p>
       )}
       <Link to="/" className="botao botao--linha">Voltar ao site</Link>
     </Moldura>

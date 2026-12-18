@@ -61,7 +61,7 @@ export default class ErroTela extends Component {
             window.location.reload();
           }}
         >
-          Recarregar
+          {window.location.hash.startsWith('#/bancada') ? 'Recarregar' : 'Recarregar e entrar de novo'}
         </button>
         <button type="button" className="botao botao--linha" onClick={this.copiar}>{this.state.copiado ? 'Copiado' : 'Copiar mensagem'}</button>
         </div>

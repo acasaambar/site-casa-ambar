@@ -53,11 +53,12 @@ export function Monograma({ tamanho = 120, cor = 'currentColor', className = '' 
 }
 
 export function Logo({ variante = 'verde', largura = 64, className = '' }) {
-  // WebP de 560 px (metade do peso do PNG de 900 px, e sobra para telas retina); o PNG fica de reserva para navegadores antigos
+  // WebP de 560 px (metade do peso do PNG de 900 px, e sobra para telas retina); o PNG fica de reserva para navegadores antigos.
+  // width + height (proporção 900×872) reservam o espaço antes de a imagem chegar: a página não pula
   return (
     <picture>
       <source srcSet={img(`logo-${variante}-560.webp`)} type="image/webp" />
-      <img className={className} src={img(`logo-${variante}.png`)} alt="Casa Âmbar" width={largura} style={{ height: 'auto' }} />
+      <img className={className} src={img(`logo-${variante}.png`)} alt="Casa Âmbar" width={largura} height={Math.round(largura * 872 / 900)} style={{ height: 'auto' }} />
     </picture>
   );
 }

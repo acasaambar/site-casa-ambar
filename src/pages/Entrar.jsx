@@ -154,7 +154,7 @@ export default function Entrar() {
                   {erroDe('whatsapp')}
                   <label>
                     E-mail
-                    <input type="email" autoComplete="email" required {...campo('email')} />
+                    <input type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} required {...campo('email')} />
                     <span className="dica-campo">Usado para recuperar a senha.</span>
                   </label>
                   {erroDe('email')}

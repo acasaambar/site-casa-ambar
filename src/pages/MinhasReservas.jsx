@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import AreaNav from '../components/AreaNav.jsx';
@@ -8,6 +8,7 @@ import { Carregando } from './Aulas.jsx';
 import { CONFIG } from '../config.js';
 import { comNumeros } from '../components/Num.jsx';
 import { dataExtensa, formatarHora, horaFim, inicioDaAula } from '../lib/util.js';
+import { rolagemSuave } from '../lib/movimento.js';
 
 export default function MinhasReservas() {
   const { token, aluno, expirou } = useAuth();
@@ -16,6 +17,12 @@ export default function MinhasReservas() {
   const [erro, setErro] = useState('');
   const [ocupado, setOcupado] = useState('');
   const [agora, setAgora] = useState(Date.now());
+  // resultado do check-in/cancelamento: anunciado ao leitor de tela (o botão some depois da ação)
+  const [feito, setFeito] = useState('');
+  const erroRef = useRef(null);
+  useEffect(() => {
+    if (erro) erroRef.current?.scrollIntoView({ behavior: rolagemSuave(), block: 'center' });
+  }, [erro]);
 
   const carregar = useCallback(
     () =>
@@ -37,11 +44,15 @@ export default function MinhasReservas() {
   async function acao(tipo, r) {
     if (tipo === 'cancelar' && !window.confirm('Cancelar esta reserva? O tapete fica livre para outra pessoa.')) return;
     setErro('');
+    setFeito('');
     setOcupado(r.id);
     try {
       if (tipo === 'checkin') await api.checkin(token, r.id);
       else await api.cancelar(token, r.id);
       await carregar();
+      setFeito(tipo === 'checkin'
+        ? `Check-in feito na aula de ${r.modalidade} das ${formatarHora(r.hora)}. Boa prática!`
+        : `Reserva de ${r.modalidade}, ${dataExtensa(r.data)} às ${formatarHora(r.hora)}, cancelada.`);
     } catch (e) {
       setErro(e.message);
     } finally {
@@ -66,7 +77,8 @@ export default function MinhasReservas() {
 
       <AreaNav />
       <div className="largura app__corpo">
-        {erro && <p className="erro" role="alert">{erro}</p>}
+        {erro && <p className="erro" role="alert" ref={erroRef}>{erro}</p>}
+        <p className={feito ? 'aviso aviso--ok' : 'so-leitor'} role="status">{feito}</p>
         {!lista && !erro && <Carregando />}
 
         {lista && futuras.length === 0 && (
@@ -112,7 +124,7 @@ export default function MinhasReservas() {
                         {ocupado === r.id ? 'Aguarde…' : 'Fazer check-in'}
                       </button>
                       <span className="bilhete__dica">
-                        {podeCheckin ? 'Você já pode confirmar sua chegada.' : `Libera às ${formatarHora(new Date(abreCheckin).toTimeString().slice(0, 5))}`}
+                        {podeCheckin ? 'Você já pode confirmar sua chegada.' : `Libera às ${formatarHora(horaFim(r.hora, -CONFIG.checkinAbreMinAntes))}`}
                       </span>
                       {podeCancelar ? (
                         <button type="button" className="link-cancelar" onClick={() => acao('cancelar', r)}>Cancelar reserva</button>
