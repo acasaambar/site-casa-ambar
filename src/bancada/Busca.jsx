@@ -100,7 +100,7 @@ export function Busca({ aoFechar }) {
       else g.push(['Minhas clientes', (minhas || []).filter((c) => tem(c.nome)).slice(0, 6).map((c) => ({ k: 'm' + c.ref, tipo: 'cliente', titulo: c.nome, sub: c.servicos.join(', '),
         ir: () => nav(`/bancada/clientes/${c.ref}`, { state: { nome: c.nome } }) }))]);
       g.push(['Agenda de hoje', (semana?.atendimentos || []).filter((a) => a.data === hoje && a.status !== 'cancelado' && tem(a.nome, a.servico, a.profissional)).slice(0, 5).map((a) => ({
-        k: 'a' + a.id, tipo: 'agenda', quando: hora(a.hora), titulo: a.nome, sub: `${a.servico} com ${a.profissional}`, ir: () => nav('/bancada/agenda', { state: { vista: 'dia', dia: hoje } }) }))]);
+        k: 'a' + a.id, tipo: 'agenda', quando: hora(a.hora), titulo: a.nome, sub: `${a.servico} com ${a.profissional}`, ir: () => nav('/bancada/agenda', { state: { vista: 'dia', dia: hoje, atendimento: a.id } }) }))]);
       if (balcao) g.push(['Comandas abertas', (comandas || []).filter((c) => tem(c.nome, ...c.itens.map((i) => i.nome))).slice(0, 5).map((c) => ({
         k: 'q' + c.id, tipo: 'comanda', titulo: c.nome, sub: `${c.itens.map((i) => i.nome).join(' · ') || 'sem itens'} · ${real(c.total)}`, ir: () => nav('/bancada/comandas', { state: { abrir: c.id } }) }))]);
     }

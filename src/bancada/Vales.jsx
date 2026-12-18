@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react';
 import './css/vendas.css';
 import { useBancada } from './sessao.jsx';
-import { useDados, Esqueleto, Erro, Tag, Modal, BotaoAcao, Vazio, Aviso, Secao, Kpi, real, kpiReal, dataBR, linkWhats, baixarCSV, cpfFmt } from './ui.jsx';
-import { Sol, Forma, IconeWhatsapp, Logo } from '../components/Marca.jsx';
+import { useDados, Esqueleto, Erro, Tag, Modal, BotaoAcao, Vazio, Aviso, Secao, Kpi, real, kpiReal, dataBR, linkWhats, baixarCSV, cpfFmt, numBR, useMudou } from './ui.jsx';
+import { Sol, Forma, Logo } from '../components/Marca.jsx';
+import { BotaoWhats } from './Recibo.jsx';
 import { mascaraTelefone, soDigitos } from '../lib/util.js';
 import { ComandaModal } from './Comandas.jsx';
+
+// e-mail com cara de e-mail (o mesmo teste do recibo; antes bastava ter "@")
+const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e || '').trim());
 
 const TOM_VALE = { ativo: 'ok', resgatado: 'apagado', usado: 'apagado', cancelado: 'alerta', vencido: 'aviso' };
 
@@ -54,7 +58,7 @@ export function ListaVales({ abrirNovo }) {
       <div className="b-barra-fixa vn-barra">
         <div className="b-filtros vn-chips" role="group" aria-label="Filtrar vales">
           {FILTROS_VALE.map(([id, t]) => (
-            <button key={id} type="button" className={`b-chip${filtro === id ? ' b-chip--ativo' : ''}`} onClick={() => setFiltro(id)}>{t}{dados && contagem[id] > 0 && <span>{contagem[id]}</span>}</button>
+            <button key={id} type="button" className={`b-chip${filtro === id ? ' b-chip--ativo' : ''}`} aria-pressed={filtro === id} onClick={() => setFiltro(id)}>{t}{dados && contagem[id] > 0 && <span>{contagem[id]}</span>}</button>
           ))}
         </div>
       </div>
@@ -98,10 +102,13 @@ function Entregar({ v, aoFechar }) {
   const { chamar } = useBancada();
   const [email, setEmail] = useState(v.email || '');
   const [whats, setWhats] = useState(mascaraTelefone(v.whatsapp || ''));
-  const [aviso, setAviso] = useState('');
+  const [aviso, setAviso] = useState(''); // deu certo (copiado, enviado, entregue)
+  const [atencao, setAtencao] = useState(''); // não copiou sozinho: mostra o código para copiar à mão
   const [erro, setErro] = useState('');
+  const whatsOk = soDigitos(whats).length >= 10;
   const copiar = async () => {
-    try { await navigator.clipboard.writeText(v.codigo); setAviso('Código copiado.'); } catch { setAviso('Copie o código: ' + v.codigo); }
+    setAviso(''); setAtencao('');
+    try { await navigator.clipboard.writeText(v.codigo); setAviso('Código copiado.'); } catch { setAtencao(`Não deu para copiar sozinho. Copie o código: ${v.codigo}`); }
   };
   return (
     <Modal rotulo={v.motivo || 'Vale-presente'} titulo="Entregar vale" aoFechar={aoFechar} largo>
@@ -125,22 +132,21 @@ function Entregar({ v, aoFechar }) {
         </BotaoAcao>
       </div>
       {aviso && <Aviso tom="ok">{aviso}</Aviso>}
+      {atencao && <Aviso tom="aviso">{atencao}</Aviso>}
       <Erro>{erro}</Erro>
       <div className="vl-canais b-entregar__canais">
         <div className="vl-canal">
           <h3 className="vl-canal__titulo">WhatsApp</h3>
-          <label className="b-campo"><span className="rotulo">Número</span><input inputMode="numeric" value={whats} onChange={(e) => setWhats(mascaraTelefone(e.target.value))} /></label>
-          <a className={`botao botao--cheio botao--p com-icone${soDigitos(whats).length < 10 ? ' desativado' : ''}`} href={soDigitos(whats).length >= 10 ? linkWhats(whats, v.textoWhats) : undefined}
-            target="_blank" rel="noreferrer" onClick={() => chamar('enviarVale', { codigo: v.codigo, canal: 'whatsapp' }).catch(() => {})}>
-            <IconeWhatsapp tamanho={15} /> Enviar no WhatsApp
-          </a>
+          <label className="b-campo"><span className="rotulo">Número</span><input type="tel" inputMode="tel" autoComplete="off" value={whats} onChange={(e) => setWhats(mascaraTelefone(e.target.value))} /></label>
+          <BotaoWhats ok={whatsOk} href={whatsOk ? linkWhats(whats, v.textoWhats) : undefined} className="botao botao--cheio botao--p com-icone" icone={15}
+            aoEnviar={() => chamar('enviarVale', { codigo: v.codigo, canal: 'whatsapp' }).catch(() => {})}>Enviar no WhatsApp</BotaoWhats>
         </div>
         <div className="vl-canal">
           <h3 className="vl-canal__titulo">E-mail</h3>
-          <label className="b-campo"><span className="rotulo">Endereço</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-          <BotaoAcao className="botao botao--cheio botao--p" disabled={!email.includes('@')} acao={async () => {
+          <label className="b-campo"><span className="rotulo">Endereço</span><input type="email" inputMode="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <BotaoAcao className="botao botao--cheio botao--p" disabled={!emailOk(email)} acao={async () => {
             setErro(''); setAviso('');
-            try { await chamar('enviarVale', { codigo: v.codigo, canal: 'email', email }); setAviso('E-mail enviado para ' + email + '.'); } catch (e) { setErro(e.message); }
+            try { await chamar('enviarVale', { codigo: v.codigo, canal: 'email', email: email.trim() }); setAviso('E-mail enviado para ' + email.trim() + '.'); } catch (e) { setErro(e.message); }
           }}>Enviar por e-mail</BotaoAcao>
         </div>
       </div>
@@ -152,7 +158,7 @@ function Entregar({ v, aoFechar }) {
   );
 }
 
-const DESCONTO_CUPOM = (c) => (c.tipo === 'percentual' ? `${String(c.valor).replace('.', ',')}%` : real(c.valor));
+const DESCONTO_CUPOM = (c) => (c.tipo === 'percentual' ? `${Number(c.valor || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : real(c.valor));
 
 export function Cupons({ podeEditar }) {
   const { dados, erro, carregando, recarregar } = useDados('cupons', {});
@@ -213,9 +219,10 @@ function EditarCupom({ c, aoFechar, aoSalvar }) {
     inicio: c.inicio || '', fim: c.fim || '', limiteTotal: c.limiteTotal || '', limitePorAluno: c.limitePorAluno || 1, primeiraCompra: !!c.primeiraCompra,
     descricao: c.descricao || '', ativo: c.ativo !== false });
   const [erro, setErro] = useState('');
+  const sujo = useMudou(f);
   const campo = (k, t) => ({ value: f[k], onChange: (e) => setF((x) => ({ ...x, [k]: t ? t(e.target.value) : e.target.value })) });
   return (
-    <Modal rotulo="Cupom de desconto" titulo={novo ? 'Novo cupom' : c.codigo} aoFechar={aoFechar} largo>
+    <Modal rotulo="Cupom de desconto" titulo={novo ? 'Novo cupom' : c.codigo} aoFechar={aoFechar} largo sujo={sujo}>
       <div className="b-form">
         {novo && <label className="b-campo"><span className="rotulo">Código</span><input {...campo('codigo', (v) => v.toUpperCase().replace(/\s/g, ''))} placeholder="Ex.: BEMVINDA10" /></label>}
         <div className="b-linha2">
@@ -243,7 +250,7 @@ function EditarCupom({ c, aoFechar, aoSalvar }) {
         <Erro>{erro}</Erro>
         <BotaoAcao className="botao botao--cheio" acao={async () => {
           setErro('');
-          try { await chamar('salvarCupom', { cupom: { ...f, valor: Number(String(f.valor).replace(',', '.')) } }); aoSalvar(); } catch (e) { setErro(e.message); }
+          try { await chamar('salvarCupom', { cupom: { ...f, valor: numBR(f.valor) } }); aoSalvar(); } catch (e) { setErro(e.message); }
         }}>Salvar cupom</BotaoAcao>
       </div>
     </Modal>

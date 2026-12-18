@@ -1,0 +1,36 @@
+/* Revisão de dez/2026 · telas de gestao (acréscimos pontuais desta revisão) */
+
+/* Ajustes: número vazio ou fora do limite mostra o erro embaixo do campo */
+.cg-regra { flex-wrap: wrap; }
+.cg-regra__erro { flex-basis: 100%; margin-top: 2px; text-align: right; font-size: 13px; font-weight: 600; color: var(--b-terracota, #7E3717); }
+.cg-regra__valor input[aria-invalid="true"] { border-color: var(--b-terracota, #7E3717); }
+.tx-troca .b-segmento { display: flex; margin-top: var(--e-2, 10px); max-width: 100%; }
+.tx-troca .b-segmento button { flex: 1 1 0; min-width: 0; white-space: normal; line-height: 1.25; }
+@media (min-width: 700px) { .tx-troca .b-segmento { display: inline-flex; } .tx-troca .b-segmento button { flex: none; } }
+
+/* Gráficos: barras cortadas avisam quantas ficaram de fora */
+.g-mais { margin: 6px 0 0; font-size: 13px; }
+
+/* Financeiro → Caixas: um botão cobre a linha (no lugar do tr clicável) */
+.gs-tabela tr.gs-caixa-linha { position: relative; }
+.gs-caixa-abrir { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.gs-caixa-abrir::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.gs-tabela tr.gs-caixa-linha:hover { background: #F6F3E7; }
+
+/* Relatórios: período livre com datas trocadas */
+.gs-periodo__erro { flex-basis: 100%; margin: 6px 0 0; }
+
+/* Marketing → Retornos: "chamado" com Desfazer por alguns segundos */
+.mk-chamado { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Comanda: código digitado e não aplicado */
+.cm-codigo__dica { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--b-terracota, #7E3717); }
+/* no celular, cupom e observação um embaixo do outro (o código ficava espremido) */
+@media (max-width: 600px) {
+  .cm-detalhes .b-linha2.cm-codigo { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Relatório da profissional: a folha trava a rolagem da tela, mas a impressão sai inteira */
+@media print {
+  body.b-sem-rolagem:has(.rel-tela) { overflow: visible !important; }
+}

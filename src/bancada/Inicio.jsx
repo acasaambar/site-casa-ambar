@@ -3,14 +3,18 @@ import { Link } from 'react-router-dom';
 import './css/shell.css';
 import './css/clientes.css';
 import { useBancada, pode } from './sessao.jsx';
-import { useDados, useFazServicos, Erro, kpiReal, hora, primeiro, DIAS_LONGOS, MESES, diaSemana } from './ui.jsx';
+import { useDados, useFazServicos, useAtualizarSozinho, Erro, kpiReal, hora, primeiro, DIAS_LONGOS, MESES, diaSemana } from './ui.jsx';
 import { Sol } from '../components/Marca.jsx';
 import { COR_CATEGORIA } from './Servicos.jsx';
 import { Icone } from './icones.jsx';
+import { segundosAgoraFortaleza } from './horariosLivres.js';
 
 const INI = 6 * 60, FIM = 20 * 60;
 const min = (h) => { const [a, b] = String(h).split(':').map(Number); return a * 60 + (b || 0); };
 const pos = (m) => `${((m - INI) / (FIM - INI)) * 100}%`;
+
+// minutos desde a meia-noite em Fortaleza (o relógio do aparelho pode estar em outro fuso)
+const minutosDe = (agora) => Math.floor(segundosAgoraFortaleza(agora) / 60);
 
 function useAgora() {
   const [agora, setAgora] = useState(() => new Date());
@@ -57,13 +61,13 @@ function Faixa({ nome, itens, m, dentro, render, unidade }) {
   );
 }
 
-const horaDoRelogio = (d) => (d.getMinutes() ? `${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')}` : `${d.getHours()}h`);
+const horaDoRelogio = (m) => (m % 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${Math.floor(m / 60)}h`);
 
 // A linha do dia: das 6h às 20h, com o sol marcando a hora e cada aula/atendimento no lugar dele.
 // "faixas" diz quais linhas aparecem (a profissional só vê as que são dela)
 function LinhaDoDia({ aulas, servicos, agora, faixas = ['Yoga', 'Pilates', 'Serviços'] }) {
   const caixa = useRef(null);
-  const m = agora.getHours() * 60 + agora.getMinutes();
+  const m = minutosDe(agora);
   const dentro = m >= INI && m <= FIM;
   useEffect(() => {
     // no celular a linha rola até a hora atual (depois das 20h, mostra o fim do dia)
@@ -75,9 +79,9 @@ function LinhaDoDia({ aulas, servicos, agora, faixas = ['Yoga', 'Pilates', 'Serv
   const horas = [];
   for (let h = 6; h <= 20; h += 2) horas.push(h);
   const aula = (a, estilo, passou, andando) => (
-    <Link key={a.id} to="/bancada/agenda" state={{ abrir: a.id }} title={`${a.modalidade} ${hora(a.hora)} com ${a.professor} · ${a.reservas} de ${a.capacidade}`}
+    <Link key={a.id} to="/bancada/agenda" state={{ abrir: a.id }} title={`${a.modalidade} ${hora(a.hora)}${a.professor ? ` com ${a.professor}` : ' · sem quem dá a aula'} · ${a.reservas} de ${a.capacidade}`}
       className={`pedra pedra--${a.modalidade.toLowerCase()}${passou ? ' pedra--passou' : ''}${andando ? ' pedra--agora' : ''}`} style={estilo}>
-      <span className="b-so-leitor">{a.modalidade} com {a.professor}, </span>
+      <span className="b-so-leitor">{a.modalidade}{a.professor ? ` com ${a.professor}` : ', sem quem dá a aula'}, </span>
       <strong>{hora(a.hora)}</strong>
       <span>{a.reservas}/{a.capacidade}<span className="b-so-leitor"> lugares ocupados</span></span>
     </Link>
@@ -90,7 +94,7 @@ function LinhaDoDia({ aulas, servicos, agora, faixas = ['Yoga', 'Pilates', 'Serv
           {faixas.includes('Yoga') && <Faixa nome="Yoga" unidade="aulas" itens={aulas.filter((a) => a.modalidade === 'Yoga')} m={m} dentro={dentro} render={aula} />}
           {faixas.includes('Pilates') && <Faixa nome="Pilates" unidade="aulas" itens={aulas.filter((a) => a.modalidade === 'Pilates')} m={m} dentro={dentro} render={aula} />}
           {faixas.includes('Serviços') && <Faixa nome="Serviços" unidade="atend." itens={servicos} m={m} dentro={dentro} render={(a, estilo, passou, andando) => (
-            <Link key={a.id} to="/bancada/agenda" state={{ vista: 'servicos' }} title={`${hora(a.hora)} · ${a.servico} · ${a.nome} com ${a.profissional}`}
+            <Link key={a.id} to="/bancada/agenda" state={{ vista: 'dia', atendimento: a.id }} title={`${hora(a.hora)} · ${a.servico} · ${a.nome} com ${a.profissional}`}
               className={`pedra pedra--s pedra--${COR_CATEGORIA[a.categoria] || 'facial'}${passou ? ' pedra--passou' : ''}${andando ? ' pedra--agora' : ''}`} style={estilo}>
               <span className="b-so-leitor">{a.servico}, com {a.profissional}, </span>
               <strong>{hora(a.hora)}</strong>
@@ -101,9 +105,9 @@ function LinhaDoDia({ aulas, servicos, agora, faixas = ['Yoga', 'Pilates', 'Serv
             {horas.map((h) => <span key={h} style={{ left: pos(h * 60) }}>{h}h</span>)}
           </div>
           {dentro && (
-            <div className={`linha__agora${m > 18 * 60 ? ' linha__agora--fim' : ''}`} style={{ left: pos(m) }} aria-label={`Agora, ${agora.getHours()}h${String(agora.getMinutes()).padStart(2, '0')}`}>
+            <div className={`linha__agora${m > 18 * 60 ? ' linha__agora--fim' : ''}`} style={{ left: pos(m) }}>
               <Sol tamanho={26} className="linha__sol" />
-              <span className="linha__agora-hora">{horaDoRelogio(agora)}</span>
+              <span className="linha__agora-hora"><span className="b-so-leitor">Agora, </span>{horaDoRelogio(m)}</span>
             </div>
           )}
         </div>
@@ -124,7 +128,8 @@ function emQuanto(min_) {
 
 export default function Inicio() {
   const { membro, chamar } = useBancada();
-  const { dados: r, erro, carregando } = useDados('resumo', undefined, true, (d) => Array.isArray(d.proximas) && Array.isArray(d.linha));
+  const { dados: r, erro, carregando, recarregar } = useDados('resumo', undefined, true, (d) => Array.isArray(d.proximas) && Array.isArray(d.linha));
+  useAtualizarSozinho(recarregar); // como a agenda: busca de novo ao voltar à aba e a cada 3 min (reservas do site aparecem sem F5)
   // lembretes da véspera por e-mail: saem sozinhos quando a recepção abre a bancada
   useEffect(() => {
     if (lembretesPedidos || !pode(membro, 'admin', 'recepcao')) return;
@@ -134,7 +139,8 @@ export default function Inicio() {
     chamar('lembretesAuto', {}).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const agora = useAgora();
-  const h = agora.getHours();
+  const m = minutosDe(agora);
+  const h = Math.floor(m / 60);
   const saud = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
   const balcao = pode(membro, 'admin', 'recepcao');
   const ehAdmin = pode(membro, 'admin'); // total do mês e telas de dinheiro: só a administração
@@ -151,12 +157,11 @@ export default function Inicio() {
     daServico && [r.servicosHoje || 0, 'atendimento', 'atendimentos'],
   ].filter(Boolean) : [];
 
-  const m = h * 60 + agora.getMinutes();
   const duracaoDaAula = (id) => (r?.linha || []).find((l) => l.id === id)?.duracao || 60;
   const aSeguir = r
     ? [
-        ...r.proximas.map((a) => ({ id: a.id, hora: a.hora, duracao: duracaoDaAula(a.id), titulo: `${a.modalidade} com ${a.professor}`, detalhe: `${a.reservas} de ${a.capacidade} lugares`, tipo: a.modalidade.toLowerCase(), aula: true, lotacao: a.capacidade ? a.reservas / a.capacidade : 0 })),
-        ...(r.servicos || []).filter((s) => s.status !== 'atendido' && s.status !== 'falta' && min(s.hora) + s.duracao > h * 60 + agora.getMinutes())
+        ...r.proximas.map((a) => ({ id: a.id, hora: a.hora, duracao: duracaoDaAula(a.id), titulo: a.professor ? `${a.modalidade} com ${a.professor}` : `${a.modalidade} · sem quem dá a aula`, detalhe: `${a.reservas} de ${a.capacidade} lugares`, tipo: a.modalidade.toLowerCase(), aula: true, lotacao: a.capacidade ? a.reservas / a.capacidade : 0 })),
+        ...(r.servicos || []).filter((s) => s.status !== 'atendido' && s.status !== 'falta' && min(s.hora) + s.duracao > m)
           .map((s) => ({ id: s.id, hora: s.hora, duracao: s.duracao, titulo: s.servico, detalhe: `${s.nome} · ${s.profissional}`, tipo: COR_CATEGORIA[s.categoria] || 'facial' })),
       ].sort((a, b) => a.hora.localeCompare(b.hora)).slice(0, 6)
     : [];
@@ -247,12 +252,20 @@ export default function Inicio() {
                 <Link to="/bancada/agenda" className="botao botao--fantasma botao--p">Abrir agenda<Icone nome="seta" tamanho={16} /></Link>
               </header>
               {aSeguir.length === 0 ? (
-                <div className="hoje-vazio"><Icone nome="check" tamanho={22} /><span>O dia já terminou por aqui.</span></div>
+                // nada marcado hoje (de manhã cedo também) é diferente de "tudo já passou"
+                (r.linha || []).length || (r.servicos || []).length ? (
+                  <div className="hoje-vazio"><Icone nome="check" tamanho={22} /><span>O dia já terminou por aqui.</span></div>
+                ) : (
+                  <div className="hoje-vazio hoje-vazio--nada">
+                    <Icone nome="check" tamanho={22} /><span>Nada marcado para hoje.</span>
+                    {balcao && <Link to="/bancada/agenda" state={{ novoServico: true }} className="botao botao--linha botao--p">Agendar serviço</Link>}
+                  </div>
+                )
               ) : (
                 <ul className="hs">
                   {aSeguir.map((x) => (
                     <li key={x.id}>
-                      <Link to="/bancada/agenda" state={x.aula ? { abrir: x.id } : { vista: 'servicos' }} className={`hs__item hs__item--${x.tipo}${x.estado ? ' hs__item--' + x.estado : ''}`}>
+                      <Link to="/bancada/agenda" state={x.aula ? { abrir: x.id } : { vista: 'dia', atendimento: x.id }} className={`hs__item hs__item--${x.tipo}${x.estado ? ' hs__item--' + x.estado : ''}`}>
                         <strong className="hs__hora">{hora(x.hora)}</strong>
                         <span className="hs__texto">
                           <span className="hs__titulo">{x.titulo}</span>

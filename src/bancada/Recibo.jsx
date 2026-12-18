@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useBancada } from './sessao.jsx';
 import { Modal, Erro, Esqueleto, Aviso, BotaoAcao, real, dataBR, linkWhats } from './ui.jsx';
 import { mascaraTelefone, soDigitos } from '../lib/util.js';
@@ -11,6 +11,26 @@ import './css/recibo.css';
 //  O link (#/recibo/<nº>.<assinatura>) abre a página pública, que dá para imprimir ou salvar em PDF.
 // ============================================================
 const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e || '').trim());
+
+// "Enviar por WhatsApp" (recibo, link de assinatura, vale): sem número válido vira um botão desligado de verdade
+// (antes era um link sem destino) e a dica diz o que falta. ok = número com DDD; href = link do wa.me
+export function BotaoWhats({ ok, href, aoEnviar, className = 'botao botao--cheio com-icone', icone = 16, children = 'Enviar por WhatsApp' }) {
+  const idDica = useId();
+  if (!ok) {
+    return (
+      <span className="rc-whats">
+        <button type="button" className={className} disabled aria-describedby={idDica}><IconeWhatsapp tamanho={icone} /> {children}</button>
+        <small id={idDica} className="rc-dica">Digite o WhatsApp com DDD</small>
+      </span>
+    );
+  }
+  return <a className={className} href={href} target="_blank" rel="noreferrer" onClick={aoEnviar}><IconeWhatsapp tamanho={icone} /> {children}</a>;
+}
+
+// "Link copiado" também anunciado ao leitor de tela (a região existe antes de mudar)
+export function AvisoCopiado({ copiado, texto = 'Link copiado' }) {
+  return <span className="b-so-leitor" role="status">{copiado ? texto : ''}</span>;
+}
 
 // botão que abre a folha; refRecibo = nº da comanda ou da venda
 export function BotaoRecibo({ refRecibo, rotulo = 'Recibo', className = 'botao botao--fantasma botao--p', icone = false }) {
@@ -65,12 +85,9 @@ export function FolhaRecibo({ refRecibo, aoFechar }) {
             <section className="rc-envio" aria-label="Enviar o recibo">
               <div className="rc-envio__linha">
                 <label className="b-campo rc-envio__campo"><span className="rotulo">WhatsApp</span>
-                  <input inputMode="tel" autoComplete="off" value={tel} placeholder="(85) 99999-9999" onChange={(e) => setTel(mascaraTelefone(e.target.value))} />
+                  <input type="tel" inputMode="tel" autoComplete="off" value={tel} placeholder="(85) 99999-9999" onChange={(e) => setTel(mascaraTelefone(e.target.value))} />
                 </label>
-                <a className={`botao botao--cheio com-icone${telOk ? '' : ' is-desligado'}`} href={telOk ? linkWhats(tel, dados.textoWhats) : undefined}
-                  target="_blank" rel="noreferrer" aria-disabled={!telOk || undefined} onClick={(e) => { if (!telOk) e.preventDefault(); }}>
-                  <IconeWhatsapp tamanho={16} /> Enviar por WhatsApp
-                </a>
+                <BotaoWhats ok={telOk} href={telOk ? linkWhats(tel, dados.textoWhats) : undefined} />
               </div>
               <div className="rc-envio__linha">
                 <label className="b-campo rc-envio__campo"><span className="rotulo">E-mail</span>
@@ -85,6 +102,7 @@ export function FolhaRecibo({ refRecibo, aoFechar }) {
               <div className="rc-envio__links">
                 <a className="botao botao--fantasma botao--p" href={dados.link} target="_blank" rel="noreferrer">Abrir, imprimir ou salvar em PDF</a>
                 <button type="button" className="botao botao--fantasma botao--p" onClick={copiar}>{copiado ? 'Link copiado' : 'Copiar link'}</button>
+                <AvisoCopiado copiado={copiado} />
                 {r.reciboSite && <a className="botao botao--fantasma botao--p" href={r.reciboSite} target="_blank" rel="noreferrer">Comprovante da InfinitePay</a>}
               </div>
             </section>

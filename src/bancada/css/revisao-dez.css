@@ -1,0 +1,76 @@
+/* ============================================================
+   REVISÃO DE DEZ/2026 · bancada (web-design-guidelines + ui-review)
+   Carrega por último (import no fim de Bancada.jsx). Só acertos pontuais:
+   contraste, alvos de toque, letras pequenas, rolagem, avisos por cima de botões.
+   ============================================================ */
+
+/* verde-oliva como TEXTO pequeno ficava com 4,1 a 4,4:1 sobre o papel; para texto usa um tom mais escuro */
+.bancada, .b-modal, .rel-tela { --b-oliva-texto: #56603A; }
+.bancada .ag-vago span, .ag-obs__ok, .am-livre b, .st-legenda__ok, .ga-dia__mais,
+.vn-venda__desconto, .vn-resumo__vale, .mk-fila__ini { color: var(--b-oliva-texto); }
+/* dias que a promoção não cobre: legíveis (antes 2,78:1) */
+.mk-promo__dias b { color: rgba(47, 56, 33, 0.66); }
+.bancada .bg__titulo em { color: #5E4629; }
+
+/* letras abaixo de 13 px que ainda apareciam na tela */
+.cx-conf__sistema small, .bg-botao__tecla { font-size: 13px; }
+.bancada .b-lateral .frdev--menu, .bancada .b-lateral .frdev--menu a { font-size: 13px; }
+.rel-tela .rel-rotulo, .rel-tela .rel-resumo span, .rel-tela .rel-resumo small, .rel-tela .rel-secao__titulo small,
+.rel-tela .rel-tabela th, .rel-tela .rel-tabela td::before, .rel-tela .rel-obs, .rel-tela .rel-sit { font-size: 13px; }
+.rel-tela .rel-assina__rodape { font-size: 13px; color: #5E6150; }
+
+/* relatório da profissional (aberto por cima de tudo, fora da .bancada): foco visível no padrão da casa */
+.rel-tela :focus-visible { outline: 2px solid #2F3821; outline-offset: 2px; }
+.rel-tela { overscroll-behavior: contain; }
+
+/* comanda no celular: as informações do item ficavam coladas ("Serviçoda agendacom Lia") */
+@media (max-width: 560px) {
+  .bancada .cm .cm-item__meta, .b-modal .cm .cm-item__meta { column-gap: 12px; }
+}
+
+/* Vendas: filtros com 16 px no iPad/celular (o iPhone e o iPad davam zoom) e alvo de 40 px */
+.vn-campo input, .vn-campo select, .vn-periodo__campo input { min-height: 40px; }
+@media (max-width: 900px) {
+  .vn-campo input, .vn-campo select, .vn-periodo__campo input { font-size: 16px; }
+}
+
+/* etiquetas com nome longo quebram a linha (Promoções rolava 222 px para o lado no celular) */
+.bancada .b-tag, .b-modal .b-tag { max-width: 100%; }
+.mk-promo__alvos .b-tag { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.vl-vale__para strong { overflow-wrap: anywhere; }
+
+/* alvos de toque de pelo menos 40 px */
+.cg-pacote, .k-seg__lista button, .bancada .ag-grupo, .mk-data input, .cm-pagar__resumo button.link-acao { min-height: 40px; }
+.k-tabela input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--b-tinta, #2F3821); }
+
+/* "Atualizando…" e o aviso de reserva do site não ficam mais por cima do botão "Agendar serviço" no celular */
+@media (max-width: 720px) {
+  .b-atualizando { bottom: auto; top: 76px; }
+  body:has(.ag-novo) .av-toast { bottom: 90px; }
+}
+
+/* listas e faixas que rolam por dentro não arrastam a página junto */
+.cm-busca__lista, .s-horarios__grade, .gs-contatos, .mk-fila, .b-ajuda__texto { overscroll-behavior: contain; }
+.b-abas, .bancada .b-tabela-caixa, .g-calor, .linha__rolagem, .ag-grupos, .am-pessoas, .cl-chips,
+.gs-periodo__chips, .ga-diascel, .vn-chips { overscroll-behavior-x: contain; }
+
+/* barra de salvar presa ao pé: ao avançar com Tab, o campo com foco não fica escondido atrás dela */
+.b-modal__caixa { scroll-padding-bottom: 96px; }
+
+/* títulos sem palavra sozinha na última linha */
+.b-modal__titulo, .b-titulo, .b-secao__titulo, .b-cartao__titulo { text-wrap: balance; }
+
+/* menu lateral em notebook (tela baixa): o rodapé fica mais enxuto e sobra espaço para os itens do menu */
+@media (max-height: 760px) and (min-width: 901px) {
+  .bancada .b-eu { display: none; }
+  .bancada .b-lateral__pe { gap: 6px; padding-top: 8px; }
+  .bancada .b-lateral .frdev--menu { margin-top: 0; padding-top: 6px; }
+  .bancada .b-menu { scrollbar-color: rgba(233, 221, 197, 0.4) transparent; }
+}
+@media (max-height: 700px) and (min-width: 901px) {
+  .bancada .b-lateral__marca { padding-bottom: 6px; }
+  .bancada .b-lateral__marca img { width: 40px; }
+  .bancada .b-menu__item { padding-block: 4px; }
+  .bancada .b-menu__titulo { padding-top: 4px; }
+  .bancada .bg-botao--lateral { margin-bottom: 6px; }
+}

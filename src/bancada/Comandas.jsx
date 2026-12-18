@@ -1,18 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useBancada, pode } from './sessao.jsx';
-import { useDados, Alertas, LinhasDePagamento, LINHA_PAGAMENTO, resumoLinhas, Carregando, Erro, Cabecalho, Modal, BotaoAcao, Vazio, Tag, BuscaAluno, Segmento, real, hora, hojeIso, somarDias, dataBR, linkWhats,
+import { useDados, useMudou, ehToque, Alertas, LinhasDePagamento, LINHA_PAGAMENTO, resumoLinhas, Carregando, Erro, Cabecalho, Modal, BotaoAcao, Vazio, Tag, BuscaAluno, Segmento, real, hora, hojeIso, somarDias, dataBR, linkWhats,
   telFmt, numBR, plural, METODOS, useEsquecerPedidoDaRota, Aviso, Secao, Ajuda, Esqueleto, MenuMais, Kpi } from './ui.jsx';
 import './css/comandas.css';
 import { mascaraTelefone, soDigitos } from '../lib/util.js';
 import { IconeWhatsapp } from '../components/Marca.jsx';
 import { BotaoRecibo } from './Recibo.jsx';
+import { rolagemSuave } from '../lib/movimento.js';
 
 const ROTULO_TIPO = { servico: 'Serviço', pacote: 'Pacote', plano: 'Aula e plano', produto: 'Produto', vale: 'Vale-presente' };
 const NOME_TIPO = { servico: 'serviço', pacote: 'pacote', plano: 'aula ou plano', produto: 'produto' };
 const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e || '').trim());
 const numTxt = (v) => (v == null || v === '' ? '' : String(Math.round(Number(v) * 100) / 100).replace('.', ','));
 const centavos = (v) => Math.round(Number(v || 0) * 100) / 100;
+// quem abriu/fechou: o servidor manda só o começo do e-mail ("contato", "bia"); o e-mail geral da casa vira "Administração"
+const quemFez = (t) => { const x = String(t || '').trim(); return !x ? '' : x.toLowerCase() === 'contato' ? 'Administração' : x.charAt(0).toUpperCase() + x.slice(1); };
 const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 // ============================================================
@@ -96,7 +99,7 @@ function Abertas({ aoAbrir }) {
                   </span>
                 )}
                 <span className="cm-nota__pe">
-                  <span className="b-suave">por {c.abertaPor}</span>
+                  <span className="b-suave">por {quemFez(c.abertaPor)}</span>
                   <strong>{real(c.total)}</strong>
                 </span>
               </button>
@@ -219,6 +222,8 @@ function EscolherItem({ catalogo, aoEscolher, filtro, placeholder = 'Buscar serv
   const [q, setQ] = useState('');
   const [aberto, setAberto] = useState(!!autoFocus);
   const caixa = useRef(null);
+  const campo = useRef(null);
+  const idLista = useId();
   const lista = useMemo(() => {
     if (!catalogo) return [];
     const t = semAcento(q.trim());
@@ -231,17 +236,32 @@ function EscolherItem({ catalogo, aoEscolher, filtro, placeholder = 'Buscar serv
   }, []);
   const grupos = [];
   lista.forEach((i) => { const g = grupos.find((x) => x[0] === i.grupo); if (g) g[1].push(i); else grupos.push([i.grupo, [i]]); });
+  const mostrando = aberto && (lista.length > 0 || !!q.trim());
+  // teclado: ↓/↑ andam pela lista, Esc fecha só a lista (não a comanda inteira)
+  const teclas = (e) => {
+    if (e.key === 'Tab') { setAberto(false); return; }
+    if (e.key === 'Escape' && mostrando) { e.stopPropagation(); e.preventDefault(); setAberto(false); campo.current?.focus(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (!aberto) { if (e.key === 'ArrowDown' && lista.length) { e.preventDefault(); setAberto(true); } return; }
+    const ops = Array.from(caixa.current?.querySelectorAll('[role="option"]') || []);
+    if (!ops.length) return;
+    e.preventDefault();
+    const i = ops.indexOf(document.activeElement);
+    const j = e.key === 'ArrowDown' ? Math.min(ops.length - 1, i + 1) : i - 1;
+    if (j < 0) campo.current?.focus(); else ops[j].focus();
+  };
   return (
-    <div className="cm-busca" ref={caixa}>
-      <input type="search" value={q} placeholder={catalogo ? placeholder : 'Carregando catálogo…'} disabled={!catalogo} autoFocus={autoFocus}
+    <div className="cm-busca" ref={caixa} onKeyDown={teclas}>
+      <input ref={campo} type="search" value={q} placeholder={catalogo ? placeholder : 'Carregando catálogo…'} disabled={!catalogo} autoFocus={autoFocus && !ehToque()}
+        role="combobox" aria-autocomplete="list" aria-expanded={aberto && lista.length > 0} aria-controls={idLista}
         onFocus={() => setAberto(true)} onChange={(e) => { setQ(e.target.value); setAberto(true); }} aria-label={placeholder} />
       {aberto && lista.length > 0 && (
-        <div className="cm-busca__lista" role="listbox">
+        <div className="cm-busca__lista" role="listbox" id={idLista} aria-label={placeholder}>
           {grupos.map(([g, l]) => (
             <div key={g}>
               <span className="cm-busca__grupo">{g}</span>
               {l.map((i) => (
-                <button key={i.tipo + i.id} type="button" role="option" aria-selected="false" onClick={() => { aoEscolher(i); setQ(''); setAberto(false); }}>
+                <button key={i.tipo + i.id} type="button" role="option" aria-selected="false" tabIndex={-1} onClick={() => { aoEscolher(i); setQ(''); setAberto(false); }}>
                   <span>{i.nome}{i.tipo === 'produto' && <small> · {i.estoque} em estoque</small>}</span>
                   <strong>{real(i.preco)}</strong>
                 </button>
@@ -289,6 +309,8 @@ export function ComandaModal({ id, inicial, aoFechar }) {
   const [erroReabrir, setErroReabrir] = useState('');
   const [valesCriados, setValesCriados] = useState([]);
   const [querVale, setQuerVale] = useState(!!inicial?.vale); // veio de "Vender vale-presente": abre a folha do vale ao escolher quem compra
+  // observação da comanda digitada e ainda não gravada (null = igual à da comanda)
+  const [obsTxt, setObsTxt] = useState(null);
 
   useEffect(() => {
     if (!id) return;
@@ -300,6 +322,15 @@ export function ComandaModal({ id, inicial, aoFechar }) {
   const fila = useRef(Promise.resolve());
   const [pendentes, setPendentes] = useState([]); // itens que já aparecem na comanda e ainda estão sendo salvos
   servidor.current = c; // (gravar também atualiza na hora em que a resposta chega, antes de a tela redesenhar)
+  // fechar a folha (Esc, ×, "Deixar aberta", trocar de tela) com a observação digitada e não gravada: grava antes de sair
+  const obsPendente = useRef(null);
+  const gravarRef = useRef(null);
+  useEffect(() => { obsPendente.current = obsTxt; });
+  useEffect(() => () => {
+    const atual = servidor.current;
+    const o = obsPendente.current;
+    if (atual && atual.status === 'aberta' && o != null && o !== (atual.obs || '')) gravarRef.current?.({ obs: o }).catch(() => {});
+  }, []);
 
   // grava e devolve a comanda nova; erro sobe para quem chamou
   async function gravar(mud) {
@@ -316,10 +347,16 @@ export function ComandaModal({ id, inicial, aoFechar }) {
       setSalvando(false);
     }
   }
+  useEffect(() => { gravarRef.current = gravar; });
   async function salvar(mud) {
     setErro('');
     try { return await gravar(mud); } catch (e) { setErro(e.message); return null; }
   }
+  const salvarObs = async () => {
+    if (obsTxt == null || !c || obsTxt === (c.obs || '')) { setObsTxt(null); return; }
+    const r = await salvar({ obs: obsTxt });
+    if (r) setObsTxt(null);
+  };
 
   const fechada = c && c.status !== 'aberta';
   const itens = c?.itens || [];
@@ -349,9 +386,15 @@ export function ComandaModal({ id, inicial, aoFechar }) {
   const estado = !c ? null : c.status === 'cancelada' ? ['alerta', 'cancelada'] : fechada ? ['ok', 'fechada'] : ['aviso', 'aberta'];
   // com o rodapé na tela (aberta ou recebendo), o total fica nele; no papel só entra quando não há rodapé
   const rodapeNaTela = !!c && !fechada && !cancelando;
+  // código digitado e não aplicado: avisa ao lado do campo e antes de receber
+  const codigoPendente = !!c && !fechada && codigo !== (c.codigo || '');
+  const receber = () => {
+    if (codigoPendente && codigo && !window.confirm(`O código ${codigo} não foi aplicado. Receber sem ele?`)) return;
+    setPagar(true);
+  };
 
   return (
-    <Modal titulo={titulo} rotulo={c ? `Aberta em ${dataBR(c.abertaEm)} por ${c.abertaPor}` : querVale ? 'Venda de vale-presente: escolha quem compra' : 'Escolha quem vai pagar e adicione os itens'} aoFechar={aoFechar} largo>
+    <Modal titulo={titulo} rotulo={c ? `Aberta em ${dataBR(c.abertaEm)} por ${quemFez(c.abertaPor)}` : querVale ? 'Venda de vale-presente: escolha quem compra' : 'Escolha quem vai pagar e adicione os itens'} aoFechar={aoFechar} largo>
       <div className={`cm${rodapeNaTela ? ' cm--com-rodape' : ''}`}>
         {!c && (
           <fieldset className="b-opcoes cm-quem">
@@ -361,7 +404,7 @@ export function ComandaModal({ id, inicial, aoFechar }) {
             ) : semCadastro ? (
               <div className="b-linha2">
                 <label className="b-campo"><span className="rotulo">Nome</span><input value={semCadastro.nome} onChange={(e) => setSemCadastro({ ...semCadastro, nome: e.target.value })} placeholder="Opcional" /></label>
-                <label className="b-campo"><span className="rotulo">WhatsApp</span><input inputMode="numeric" value={semCadastro.whatsapp} onChange={(e) => setSemCadastro({ ...semCadastro, whatsapp: mascaraTelefone(e.target.value) })} placeholder="Opcional" /></label>
+                <label className="b-campo"><span className="rotulo">WhatsApp</span><input type="tel" autoComplete="off" inputMode="numeric" value={semCadastro.whatsapp} onChange={(e) => setSemCadastro({ ...semCadastro, whatsapp: mascaraTelefone(e.target.value) })} placeholder="Opcional" /></label>
               </div>
             ) : (
               <>
@@ -430,9 +473,9 @@ export function ComandaModal({ id, inicial, aoFechar }) {
                 <div className="cm-item__qtd">
                   {it.tipo === 'produto' && !fechada && !it.pago ? (
                     <span className="cm-qtd">
-                      <button type="button" aria-label="Menos" disabled={it.qtd <= 1 || salvando} onClick={() => mudarItem(idx, { qtd: it.qtd - 1 })}>−</button>
-                      <span>{it.qtd}</span>
-                      <button type="button" aria-label="Mais" disabled={salvando} onClick={() => mudarItem(idx, { qtd: it.qtd + 1 })}>+</button>
+                      <button type="button" aria-label={`Menos 1 de ${it.nome}`} disabled={it.qtd <= 1 || salvando} onClick={() => mudarItem(idx, { qtd: it.qtd - 1 })}>−</button>
+                      <span aria-live="polite"><span className="b-so-leitor">Quantidade de {it.nome}: </span>{it.qtd}</span>
+                      <button type="button" aria-label={`Mais 1 de ${it.nome}`} disabled={salvando} onClick={() => mudarItem(idx, { qtd: it.qtd + 1 })}>+</button>
                     </span>
                   ) : it.qtd > 1 ? <span>× {it.qtd}</span> : null}
                 </div>
@@ -449,7 +492,7 @@ export function ComandaModal({ id, inicial, aoFechar }) {
                   <div className="cm-tirar">
                     <label className="b-campo">
                       <span className="rotulo">Tirar “{it.nome}” da comanda? Motivo (opcional, fica no histórico)</span>
-                      <input value={motivoTirar} onChange={(e) => setMotivoTirar(e.target.value)} maxLength={120} placeholder="Ex.: cliente desistiu" autoFocus
+                      <input value={motivoTirar} onChange={(e) => setMotivoTirar(e.target.value)} maxLength={120} placeholder="Ex.: cliente desistiu" autoFocus={!ehToque()}
                         onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setTirando(null))} />
                     </label>
                     {it.atendimentoId && <span className="b-suave">O agendamento continua na agenda; se a pessoa não veio, marque lá.</span>}
@@ -500,7 +543,7 @@ export function ComandaModal({ id, inicial, aoFechar }) {
                   </li>
                 ))}
               </ul>
-              {c.fechadaEm && <span className="b-suave cm-pagos__quando">Fechada em {dataBR(c.fechadaEm)} às {hora(c.fechadaEm.slice(11, 16))} por {c.fechadaPor}</span>}
+              {c.fechadaEm && <span className="b-suave cm-pagos__quando">Fechada em {dataBR(c.fechadaEm)} às {hora(c.fechadaEm.slice(11, 16))} por {quemFez(c.fechadaPor)}</span>}
             </div>
           )}
         </div>
@@ -511,12 +554,14 @@ export function ComandaModal({ id, inicial, aoFechar }) {
               <label className="b-campo">
                 <span className="rotulo">Cupom ou vale de serviço</span>
                 <span className="codigo__linha">
-                  <input value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} placeholder="Código (opcional)" />
+                  <input value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} placeholder="Código (opcional)" aria-describedby={codigoPendente ? 'cm-codigo-dica' : undefined}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && codigoPendente) { e.preventDefault(); salvar({ codigo }); } }} />
                   <button type="button" className="botao botao--linha botao--p" disabled={salvando || codigo === c.codigo} onClick={() => salvar({ codigo })}>{codigo || !c.codigo ? 'Aplicar' : 'Tirar'}</button>
                 </span>
+                {codigoPendente && <small className="cm-codigo__dica" id="cm-codigo-dica">{codigo ? 'Toque em Aplicar para usar o código.' : 'Toque em Tirar para remover o código.'}</small>}
               </label>
               <label className="b-campo"><span className="rotulo">Observação da comanda</span>
-                <input key={c.obs} defaultValue={c.obs} onBlur={(e) => e.target.value !== c.obs && salvar({ obs: e.target.value })} placeholder="Opcional" /></label>
+                <input value={obsTxt ?? (c.obs || '')} onChange={(e) => setObsTxt(e.target.value)} onBlur={salvarObs} placeholder="Opcional" /></label>
             </div>
           </section>
         )}
@@ -527,7 +572,7 @@ export function ComandaModal({ id, inicial, aoFechar }) {
             <h3 className="cm-painel__titulo">Cancelar esta comanda?</h3>
             <p className="b-suave">Os itens não serão cobrados. A comanda fica guardada como cancelada.</p>
             <label className="b-campo"><span className="rotulo">Motivo (opcional, fica no histórico)</span>
-              <input value={motivoCancelar} onChange={(e) => setMotivoCancelar(e.target.value)} maxLength={120} placeholder="Ex.: aberta por engano" autoFocus /></label>
+              <input value={motivoCancelar} onChange={(e) => setMotivoCancelar(e.target.value)} maxLength={120} placeholder="Ex.: aberta por engano" autoFocus={!ehToque()} /></label>
             <div className="cm-acoes">
               <BotaoAcao className="botao botao--linha botao--p botao--perigo" acao={async () => {
                 setErro('');
@@ -551,7 +596,7 @@ export function ComandaModal({ id, inicial, aoFechar }) {
                 <h3 className="cm-painel__titulo">Reabrir para corrigir</h3>
                 <Aviso tom="aviso">Estorna os pagamentos, devolve o estoque e suspende as comissões. Planos, pacotes e vales-presentes vendidos nesta comanda ficam desativados até ela ser fechada de novo.</Aviso>
                 <label className="b-campo"><span className="rotulo">Motivo da correção (obrigatório, fica no histórico)</span>
-                  <textarea rows={2} value={motivoReabrir} onChange={(e) => setMotivoReabrir(e.target.value)} maxLength={200} placeholder="Ex.: cobrei o protetor a mais" autoFocus /></label>
+                  <textarea rows={2} value={motivoReabrir} onChange={(e) => setMotivoReabrir(e.target.value)} maxLength={200} placeholder="Ex.: cobrei o protetor a mais" autoFocus={!ehToque()} /></label>
                 <Erro>{erroReabrir}</Erro>
                 <div className="cm-acoes">
                   <BotaoAcao className="botao botao--cheio botao--p" disabled={!motivoReabrir.trim()} acao={async () => {
@@ -594,7 +639,7 @@ export function ComandaModal({ id, inicial, aoFechar }) {
               <MenuMais rotulo="Mais" className="cm-mais" itens={[{ texto: 'Cancelar comanda', acao: () => { setCancelando(true); setMotivoCancelar(''); } }]} />
               <button type="button" className="botao botao--linha" onClick={aoFechar}>Deixar aberta</button>
               {c.total > 0 || salvando ? (
-                <button type="button" className="botao botao--cheio" disabled={salvando || !itens.length} onClick={() => setPagar(true)}>Receber {real(c.total)}</button>
+                <button type="button" className="botao botao--cheio" disabled={salvando || !itens.length} onClick={receber}>Receber {real(c.total)}</button>
               ) : (
                 <BotaoAcao className="botao botao--cheio" disabled={!itens.length} acao={async () => {
                   setErro('');
@@ -696,6 +741,7 @@ function EditarItem({ it, catalogo, aoFechar, aoSalvar }) {
   const [motivo, setMotivo] = useState(it.motivoDesconto || '');
   const [obs, setObs] = useState(it.obs || '');
   const [erro, setErro] = useState('');
+  const sujo = useMudou({ novo: novo?.id || '', prof, qtd, modo, dTipo, dValor, combinado, motivo, obs });
 
   const idAtual = novo?.id || it.id;
   const filtroTroca = useMemo(() => (i) => i.tipo === it.tipo && i.id !== idAtual, [it.tipo, idAtual]);
@@ -732,7 +778,7 @@ function EditarItem({ it, catalogo, aoFechar, aoSalvar }) {
   }
 
   return (
-    <Modal titulo="Editar item" rotulo={`${ROTULO_TIPO[it.tipo]} · ${it.nome}`} aoFechar={aoFechar}>
+    <Modal titulo="Editar item" rotulo={`${ROTULO_TIPO[it.tipo]} · ${it.nome}`} aoFechar={aoFechar} sujo={sujo}>
       <div className="b-form cm-editar">
         <fieldset className="cm-grupo">
           <legend className="rotulo">{ROTULO_TIPO[it.tipo]}</legend>
@@ -767,9 +813,9 @@ function EditarItem({ it, catalogo, aoFechar, aoSalvar }) {
           <div className="b-campo">
             <span className="rotulo">Quantidade</span>
             <span className="cm-qtd cm-qtd--grande">
-              <button type="button" aria-label="Menos" disabled={qtd <= 1} onClick={() => setQtd(qtd - 1)}>−</button>
-              <span>{qtd}</span>
-              <button type="button" aria-label="Mais" disabled={qtd >= 99} onClick={() => setQtd(qtd + 1)}>+</button>
+              <button type="button" aria-label={`Menos 1 de ${it.nome}`} disabled={qtd <= 1} onClick={() => setQtd(qtd - 1)}>−</button>
+              <span aria-live="polite">{qtd}</span>
+              <button type="button" aria-label={`Mais 1 de ${it.nome}`} disabled={qtd >= 99} onClick={() => setQtd(qtd + 1)}>+</button>
             </span>
           </div>
         )}
@@ -841,6 +887,7 @@ function VendaVale({ inicial, catalogo, aoFechar, aoSalvar }) {
   const [enviar, setEnviar] = useState(d.enviarEmail ?? true);
   const [enviarWa, setEnviarWa] = useState(d.enviarWhats ?? true); // já vem marcado (só vale se o WhatsApp estiver preenchido)
   const [erro, setErro] = useState('');
+  const sujo = useMudou({ tipo, valor, plano: plano?.id || '', nome, whats, email, mensagem, validade, enviar, enviarWa });
   const filtroPlano = useMemo(() => (i) => i.tipo !== 'produto', []);
   const okEmail = emailOk(email);
   const okWhats = soDigitos(whats).length >= 10;
@@ -861,7 +908,7 @@ function VendaVale({ inicial, catalogo, aoFechar, aoSalvar }) {
   }
 
   return (
-    <Modal titulo="Vale-presente" rotulo="Quem compra paga nesta comanda; o código nasce ao fechar" aoFechar={aoFechar}>
+    <Modal titulo="Vale-presente" rotulo="Quem compra paga nesta comanda; o código nasce ao fechar" aoFechar={aoFechar} sujo={sujo}>
       <div className="b-form">
         <fieldset className="cm-grupo">
           <legend className="rotulo">O que o vale dá</legend>
@@ -883,7 +930,7 @@ function VendaVale({ inicial, catalogo, aoFechar, aoSalvar }) {
           <legend className="rotulo">Para quem</legend>
           <label className="b-campo"><span className="rotulo">Nome</span><input value={nome} onChange={(e) => setNome(e.target.value)} maxLength={80} placeholder="Quem vai receber" /></label>
           <div className="b-linha2">
-            <label className="b-campo"><span className="rotulo">WhatsApp</span><input inputMode="numeric" value={whats} onChange={(e) => setWhats(mascaraTelefone(e.target.value))} placeholder="Opcional" /></label>
+            <label className="b-campo"><span className="rotulo">WhatsApp</span><input type="tel" autoComplete="off" inputMode="numeric" value={whats} onChange={(e) => setWhats(mascaraTelefone(e.target.value))} placeholder="Opcional" /></label>
             <label className="b-campo"><span className="rotulo">E-mail</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Opcional" aria-invalid={!!email.trim() && !okEmail} /></label>
           </div>
         </fieldset>
@@ -915,7 +962,7 @@ function ValesCriados({ lista }) {
   const [copiado, setCopiado] = useState('');
   const [enviados, setEnviados] = useState({});
   async function copiar(v) {
-    try { await navigator.clipboard.writeText(v.textoWhats); setCopiado(v.codigo); setTimeout(() => setCopiado(''), 2500); } catch { setCopiado(''); }
+    try { await navigator.clipboard.writeText(v.textoWhats); setCopiado(v.codigo); setTimeout(() => setCopiado(''), 2500); } catch { setCopiado(''); window.prompt('Copie a mensagem do vale:', v.textoWhats); }
   }
   // o WhatsApp abre com a mensagem pronta (o envio é um toque seu: não existe envio automático sem a API paga do WhatsApp); fica anotado como enviado
   const marcar = (v) => { setEnviados((e) => ({ ...e, [v.codigo]: true })); chamar('enviarVale', { codigo: v.codigo, canal: 'whatsapp' }).catch(() => {}); };
@@ -963,7 +1010,7 @@ function RodapeAcao({ rotulo, valor, aviso, erro, children }) {
 function useRolarAteAqui() {
   const ref = useRef(null);
   useEffect(() => {
-    const t = setTimeout(() => ref.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 80);
+    const t = setTimeout(() => ref.current?.scrollIntoView?.({ block: 'center', behavior: rolagemSuave() }), 80);
     return () => clearTimeout(t);
   }, []);
   return ref;
@@ -1020,9 +1067,11 @@ function CorrigirFormas({ c, aoCorrigir, aoCancelar }) {
         </Aviso>
         <LinhasDePagamento linhas={linhas} aoMudar={setLinhas} total={total} formas={METODOS} />
         <label className="b-campo"><span className="rotulo">Motivo da correção</span>
-          <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Ex.: pagou metade no dinheiro" /></label>
+          <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Ex.: pagou metade no dinheiro" aria-describedby="cm-motivo-dica" />
+          <small className="b-suave" id="cm-motivo-dica">Obrigatório, com pelo menos 3 letras. Fica no histórico.</small></label>
       </section>
-      <RodapeAcao rotulo="Total pago" valor={total} erro={erro} aviso={semBandeira && <small className="b-alerta-txt">Escolha a bandeira do cartão</small>}>
+      <RodapeAcao rotulo="Total pago" valor={total} erro={erro} aviso={semBandeira ? <small className="b-alerta-txt">Escolha a bandeira do cartão</small>
+        : motivo.trim().length < 3 ? <small className="b-alerta-txt">Escreva o motivo para salvar</small> : null}>
         <button type="button" className="botao botao--linha" onClick={aoCancelar}>Cancelar</button>
         <BotaoAcao className="botao botao--cheio" disabled={Math.abs(falta) > 0.009 || semBandeira || motivo.trim().length < 3} acao={async () => {
           setErro('');
@@ -1226,9 +1275,9 @@ function CaixaDia({ dia, passado, admin, aoAbrirDia }) {
         <Secao titulo="Movimentos" className="b-cartao cx-cartao"
           acoes={aberto && (
             <>
-              <button type="button" className="botao botao--linha botao--p" onClick={() => setMov({ tipo: 'sangria', valor: '', motivo: '' })}>Sangria</button>
-              <button type="button" className="botao botao--linha botao--p" onClick={() => setMov({ tipo: 'suprimento', valor: '', motivo: '' })}>Suprimento</button>
-              <button type="button" className="botao botao--linha botao--p" onClick={() => setMov({ tipo: 'despesa', valor: '', motivo: '', categoria: 'Outros' })}>Pagar despesa</button>
+              <button type="button" className="botao botao--linha botao--p" onClick={() => { setErroA(''); setMov({ tipo: 'sangria', valor: '', motivo: '' }); }}>Sangria</button>
+              <button type="button" className="botao botao--linha botao--p" onClick={() => { setErroA(''); setMov({ tipo: 'suprimento', valor: '', motivo: '' }); }}>Suprimento</button>
+              <button type="button" className="botao botao--linha botao--p" onClick={() => { setErroA(''); setMov({ tipo: 'despesa', valor: '', motivo: '', categoria: 'Outros' }); }}>Pagar despesa</button>
             </>
           )}>
           {cx.movimentos.length === 0 && <p className="b-suave">Sem retiradas nem reforços de troco.</p>}
@@ -1245,7 +1294,8 @@ function CaixaDia({ dia, passado, admin, aoAbrirDia }) {
       </div>
 
       <Lancamentos lista={cx.lancamentos} doDia={doDia} />
-      <Erro>{erroA}</Erro>
+      {/* com a folha de movimento aberta, o erro aparece só dentro dela */}
+      {!mov && <Erro>{erroA}</Erro>}
 
       {aberto ? (
         <section className="b-cartao cx-cartao cx-fechar">
@@ -1263,14 +1313,17 @@ function CaixaDia({ dia, passado, admin, aoAbrirDia }) {
             <ConferirExtrato conferir={cx.conferir || []} valores={extrato} aoMudar={setExtrato} />
             <div className="cx-rodape">
               <span className="cx-rodape__info">{dif == null ? 'Informe o dinheiro contado para fechar' : `Contado ${real(numBR(contado))} · esperado ${real(cx.esperado)}`}</span>
-              <BotaoAcao className="botao botao--cheio" disabled={contado === ''} acao={() => acao('fecharCaixa', { contado: numBR(contado), obs,
+              <BotaoAcao className="botao botao--cheio" disabled={contado === ''} confirmar={dif == null ? undefined : Math.abs(dif) < 0.01
+                ? `Fechar o caixa ${doDia}? O dinheiro contado bateu com o esperado (${real(cx.esperado)}).`
+                : `Fechar o caixa ${doDia} ${dif > 0 ? 'sobrando' : 'faltando'} ${real(Math.abs(dif))}? Contado ${real(numBR(contado))}, esperado ${real(cx.esperado)}.`}
+                acao={() => acao('fecharCaixa', { contado: numBR(contado), obs,
                 conferencia: Object.fromEntries(Object.entries(extrato).filter(([, v]) => v !== '').map(([k, v]) => [k, numBR(v)])) })}>Fechar caixa</BotaoAcao>
             </div>
           </Secao>
         </section>
       ) : (
         <section className="b-cartao cx-cartao cx-fechado">
-          <Secao titulo="Fechamento" acoes={admin && <BotaoAcao acao={() => acao('reabrirCaixa', {})}>Reabrir caixa</BotaoAcao>}>
+          <Secao titulo="Fechamento" acoes={admin && <BotaoAcao confirmar={`Reabrir o caixa ${doDia}? O fechamento é desfeito para contar de novo.`} acao={() => acao('reabrirCaixa', {})}>Reabrir caixa</BotaoAcao>}>
             <div className="b-kpis cx-kpis">
               <Kpi rotulo="Contado" valor={real(cx.contado)} />
               <Kpi rotulo="Esperado" valor={real(cx.esperado)} />
@@ -1298,7 +1351,7 @@ function CaixaDia({ dia, passado, admin, aoAbrirDia }) {
       )}
       {anteriores}
       {mov && (
-        <Modal titulo={ROT[mov.tipo]} rotulo={`${passado ? `Caixa de ${dataBR(dia)} · ` : ''}${mov.tipo === 'sangria' ? 'Dinheiro que saiu da gaveta (ex.: depósito)' : mov.tipo === 'suprimento' ? 'Dinheiro que entrou na gaveta (ex.: reforço de troco)' : 'Conta paga com o dinheiro do caixa. Entra também em Despesas.'}`} aoFechar={() => setMov(null)}>
+        <Modal titulo={ROT[mov.tipo]} rotulo={`${passado ? `Caixa de ${dataBR(dia)} · ` : ''}${mov.tipo === 'sangria' ? 'Dinheiro que saiu da gaveta (ex.: depósito)' : mov.tipo === 'suprimento' ? 'Dinheiro que entrou na gaveta (ex.: reforço de troco)' : 'Conta paga com o dinheiro do caixa. Entra também em Despesas.'}`} aoFechar={() => { setMov(null); setErroA(''); }}>
           <div className="b-form">
             <label className="b-campo"><span className="rotulo">Valor (R$)</span><input inputMode="decimal" value={mov.valor} onChange={(e) => setMov({ ...mov, valor: e.target.value.replace(/[^\d,.]/g, '') })} /></label>
             <label className="b-campo"><span className="rotulo">Motivo</span><input value={mov.motivo} onChange={(e) => setMov({ ...mov, motivo: e.target.value })} placeholder={mov.tipo === 'despesa' ? 'Ex.: café e água' : 'Ex.: depósito no banco'} /></label>

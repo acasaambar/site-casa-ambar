@@ -1,35 +1,94 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useBancada } from './sessao.jsx';
-import { useDados, Esqueleto, Erro, Cabecalho, Abas, BotaoAcao, Tag, Aviso, Secao, Vazio, BANDEIRAS, real, numBR, plural, hojeIso, dataBR, DIAS, DIAS_LONGOS } from './ui.jsx';
+import { useDados, Esqueleto, Erro, Cabecalho, Abas, Segmento, BotaoAcao, Tag, Aviso, Secao, Vazio, BANDEIRAS, real, numBR, plural, hojeIso, dataBR, DIAS, DIAS_LONGOS } from './ui.jsx';
 import { FORMAS_TAXA, taxaPct, aPartirDoCobrado, aPartirDoLiquido, prazoDias, somarDiasUteis } from './taxas.js';
 import { PainelVelocidade } from './Velocidade.jsx';
 import { Interruptor, Barra } from './CatalogoPecas.jsx';
 import './css/catalogo.css';
 import './css/grade-aulas.css';
 
-// [chave, texto, unidade]: o que o site e a bancada seguem
+// [chave, texto, unidade, mínimo, máximo]: o que o site e a bancada seguem (limites iguais aos do servidor, bancada_salvarAjustes)
 const CAMPOS = [
-  ['checkinAbreMinAntes', 'Check-in abre antes da aula', 'min'],
-  ['reservarAteHorasAntes', 'Reserva pelo site até', 'h antes'],
-  ['cancelarAteHorasAntes', 'Cancelamento permitido até', 'h antes'],
-  ['diasVisiveis', 'Dias de aulas que o site mostra', 'dias'],
-  ['reservaPendenteMin', 'Tapete guardado durante o pagamento', 'min'],
-  ['valeValidadeDias', 'Validade padrão do vale-presente', 'dias'],
-  ['wellhubReservasPorDia', 'Reservas pelo Wellhub por dia', 'por dia'],
+  ['checkinAbreMinAntes', 'Check-in abre antes da aula', 'min', 5, 240],
+  ['reservarAteHorasAntes', 'Reserva pelo site até', 'h antes', 0, 72],
+  ['cancelarAteHorasAntes', 'Cancelamento permitido até', 'h antes', 0, 72],
+  ['diasVisiveis', 'Dias de aulas que o site mostra', 'dias', 1, 60],
+  ['reservaPendenteMin', 'Tapete guardado durante o pagamento', 'min', 5, 120],
+  ['valeValidadeDias', 'Validade padrão do vale-presente', 'dias', 7, 730],
+  ['wellhubReservasPorDia', 'Reservas pelo Wellhub por dia', 'por dia', 1, 5],
 ];
 const CAMPO = Object.fromEntries(CAMPOS.map((c) => [c[0], c]));
+// campo vazio não vira 0 (apagar "Reserva pelo site até" desligava a regra sem querer)
+const erroDoNumero = (k, v) => {
+  const [, , , min, max] = CAMPO[k];
+  const t = String(v ?? '').trim();
+  if (t === '') return 'Preencha este campo';
+  const n = Number(t.replace(',', '.'));
+  if (!Number.isFinite(n) || !Number.isInteger(n)) return 'Use um número inteiro';
+  if (n < min || n > max) return `De ${min} a ${max}`;
+  return '';
+};
+// "2026-12-18 14:05:33" → "18/12/2026 14:05"
+const quandoBR = (q) => { const [d, h = ''] = String(q || '').split(/[ T]/); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${dataBR(d)} ${h.slice(0, 5)}`.trim() : String(q || '').slice(0, 16); };
+const errosDosNumeros = (f, chaves) => chaves.filter((k) => erroDoNumero(k, f[k]));
+
+function CampoNumero({ k, valor, aoMudar }) {
+  const [, t, u, min, max] = CAMPO[k];
+  const erro = erroDoNumero(k, valor);
+  const id = `aj-erro-${k}`;
+  return (
+    <label className="cg-regra">
+      <span className="cg-regra__txt">{t}</span>
+      <span className="cg-regra__valor"><input type="number" inputMode="numeric" min={min} max={max} step={1} value={valor ?? ''} aria-invalid={!!erro || undefined} aria-describedby={erro ? id : undefined} onChange={(e) => aoMudar(e.target.value)} /><small>{u}</small></span>
+      {erro && <small className="cg-regra__erro" id={id}>{erro}</small>}
+    </label>
+  );
+}
+
+// formulário que nasce dos dados do servidor: a atualização feita por trás (useDados) só entra enquanto nada foi mudado
+function useFormDe(dados, montar) {
+  const [f, setF] = useState(null);
+  const [base, setBase] = useState('');
+  const sujo = f != null && JSON.stringify(f) !== base;
+  useEffect(() => {
+    if (!dados || sujo) return;
+    const novo = montar(dados);
+    setF(novo); setBase(JSON.stringify(novo));
+  }, [dados]); // eslint-disable-line react-hooks/exhaustive-deps
+  // depois de salvar: o que voltou do servidor vira a nova base
+  const reiniciar = (d) => { const novo = montar(d); setF(novo); setBase(JSON.stringify(novo)); };
+  return [f, setF, sujo, reiniciar];
+}
+// avisa a tela de Ajustes que há mudança não salva (trocar de aba ou fechar a página pergunta antes)
+function useAvisarSujo(sujo, aoSujar) {
+  useEffect(() => { aoSujar?.(sujo); }, [sujo]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => aoSujar?.(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+}
 
 export default function Ajustes() {
   const local = useLocation();
   const [aba, setAba] = useState(local.state?.aba || 'site');
+  const [sujo, setSujo] = useState(false);
+  useEffect(() => {
+    if (!sujo) return undefined;
+    const avisar = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
+    window.addEventListener('beforeunload', avisar);
+    return () => window.removeEventListener('beforeunload', avisar);
+  }, [sujo]);
+  const trocarAba = (nova) => {
+    if (nova === aba) return;
+    if (sujo && !window.confirm('Há mudanças não salvas nesta aba. Trocar de aba e descartar?')) return;
+    setSujo(false);
+    setAba(nova);
+  };
   return (
     <>
       <Cabecalho titulo="Ajustes">Site, regras da bancada, taxas e registro</Cabecalho>
-      <Abas atual={aba} aoMudar={setAba} itens={[['site', 'Site'], ['regras', 'Regras'], ['taxas', 'Taxas da maquininha'], ['calculadora', 'Calculadora de taxas'], ['registro', 'Registro de ações'], ['velocidade', 'Velocidade']]} />
-      {aba === 'site' && <Site />}
-      {aba === 'regras' && <Regras />}
-      {aba === 'taxas' && <Taxas />}
+      <Abas atual={aba} aoMudar={trocarAba} rotulo="Ajustes" itens={[['site', 'Site'], ['regras', 'Regras'], ['taxas', 'Taxas da maquininha'], ['calculadora', 'Calculadora de taxas'], ['registro', 'Registro de ações'], ['velocidade', 'Velocidade']]} />
+      {aba === 'site' && <Site aoSujar={setSujo} />}
+      {aba === 'regras' && <Regras aoSujar={setSujo} />}
+      {aba === 'taxas' && <Taxas aoSujar={setSujo} />}
       {aba === 'calculadora' && <CalculadoraTaxas />}
       {aba === 'registro' && <Registro />}
       {aba === 'velocidade' && <PainelVelocidade />}
@@ -37,24 +96,18 @@ export default function Ajustes() {
   );
 }
 
-function Regras() {
+const NUMEROS_REGRAS = ['valeValidadeDias', 'wellhubReservasPorDia'];
+function Regras({ aoSujar }) {
   const { chamar } = useBancada();
   const { dados, erro, carregando, setDados } = useDados('ajustes', {});
-  const [f, setF] = useState(null);
+  const [f, setF0, sujo, reiniciar] = useFormDe(dados, (d) => d);
   const [aviso, setAviso] = useState('');
   const [erroS, setErroS] = useState('');
-  useEffect(() => { if (dados) setF(dados); }, [dados]);
+  useAvisarSujo(sujo, aoSujar);
   if (carregando && !f) return <Esqueleto linhas={6} altura={48} />;
   if (!f) return <Erro>{erro}</Erro>;
-  const numero = (k) => {
-    const [, t, u] = CAMPO[k];
-    return (
-      <label key={k} className="cg-regra">
-        <span className="cg-regra__txt">{t}</span>
-        <span className="cg-regra__valor"><input type="number" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /><small>{u}</small></span>
-      </label>
-    );
-  };
+  const setF = (n) => { setF0(n); setAviso(''); };
+  const numero = (k) => <CampoNumero key={k} k={k} valor={f[k]} aoMudar={(v) => setF({ ...f, [k]: v })} />;
   const chave = (k, texto) => <Interruptor key={k} checked={!!f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })}>{texto}</Interruptor>;
   return (
     <>
@@ -85,7 +138,7 @@ function Regras() {
             <dl className="cg-dados">
               <div><dt>Pagamento online</dt><dd>{f.pagamentoComChave ? <Tag tom="ok">Chave InfinitePay ativa</Tag> : <Tag tom="aviso">Sem chave: trimestral pela recepção</Tag>}</dd></div>
               <div><dt>E-mails restantes hoje</dt><dd><strong>{f.emailsRestantes ?? '—'}</strong></dd></div>
-              <div><dt>Últimos lembretes</dt><dd>{f.ultimosLembretes ? f.ultimosLembretes.slice(0, 16).split(' ').map((x, i) => (i ? x : x.split('-').reverse().join('/'))).join(' ') : 'nenhum ainda'}</dd></div>
+              <div><dt>Últimos lembretes</dt><dd>{f.ultimosLembretes ? quandoBR(f.ultimosLembretes) : 'nenhum ainda'}</dd></div>
               <div><dt>Versão</dt><dd className="b-suave">{f.versao}</dd></div>
             </dl>
           </Secao>
@@ -99,9 +152,10 @@ function Regras() {
         </div>
         <BotaoAcao className="botao botao--cheio" acao={async () => {
           setAviso(''); setErroS('');
+          if (errosDosNumeros(f, NUMEROS_REGRAS).length) { setErroS('Confira os campos marcados antes de salvar.'); return; }
           try {
-            const r = await chamar('salvarAjustes', { ajustes: Object.fromEntries(['valeValidadeDias', 'wellhubReservasPorDia'].map((k) => [k, Number(f[k])]).concat([['wellhubAtivo', !!f.wellhubAtivo], ['wellhubPendentePodeReservar', !!f.wellhubPendentePodeReservar], ['lembreteServicos', !!f.lembreteServicos], ['lembreteAulas', !!f.lembreteAulas]])) });
-            setDados(r); setAviso('Salvo.');
+            const r = await chamar('salvarAjustes', { ajustes: Object.fromEntries(NUMEROS_REGRAS.map((k) => [k, Number(f[k])]).concat([['wellhubAtivo', !!f.wellhubAtivo], ['wellhubPendentePodeReservar', !!f.wellhubPendentePodeReservar], ['lembreteServicos', !!f.lembreteServicos], ['lembreteAulas', !!f.lembreteAulas]])) });
+            reiniciar(r); setDados(r); setAviso('Salvo.');
           } catch (e) { setErroS(e.message); }
         }}>Salvar regras</BotaoAcao>
       </div>
@@ -116,18 +170,16 @@ const PRAZOS_SITE = ['reservarAteHorasAntes', 'cancelarAteHorasAntes', 'checkinA
 const SEMANA = [1, 2, 3, 4, 5, 6, 0]; // seg … dom
 const MODS = ['Yoga', 'Pilates'];
 
-function Site() {
+const montarSite = (dados) => ({ ...dados, siteAviso: { ativo: false, texto: '', ate: '', ...(dados.siteAviso || {}) }, siteSemReserva: { Yoga: [], Pilates: [], ...(dados.siteSemReserva || {}) } });
+function Site({ aoSujar }) {
   const { chamar } = useBancada();
   const navegar = useNavigate();
   const { dados, erro, carregando, setDados } = useDados('ajustes', {});
   const { dados: grade } = useDados('grade', {});
-  const [f, setF] = useState(null);
+  const [f, setF, sujo, reiniciar] = useFormDe(dados, montarSite);
   const [ok, setOk] = useState('');
   const [erroS, setErroS] = useState('');
-  useEffect(() => {
-    if (!dados) return;
-    setF({ ...dados, siteAviso: { ativo: false, texto: '', ate: '', ...(dados.siteAviso || {}) }, siteSemReserva: { Yoga: [], Pilates: [], ...(dados.siteSemReserva || {}) } });
-  }, [dados]);
+  useAvisarSujo(sujo, aoSujar);
   if (carregando && !f) return <Esqueleto linhas={6} altura={48} />;
   if (!f) return <Erro>{erro}</Erro>;
 
@@ -141,15 +193,7 @@ function Site() {
   };
   const todos = (m, fechar) => { setF({ ...f, siteSemReserva: { ...fechados, [m]: fechar ? [...SEMANA] : [] } }); setOk(''); };
   const aulasNoDia = (m, d) => (grade || []).filter((g) => g.ativo && g.modalidade === m && g.dia === d).length;
-  const numero = (k) => {
-    const [, t, u] = CAMPO[k];
-    return (
-      <label key={k} className="cg-regra">
-        <span className="cg-regra__txt">{t}</span>
-        <span className="cg-regra__valor"><input type="number" value={f[k]} onChange={(e) => { setF({ ...f, [k]: e.target.value }); setOk(''); }} /><small>{u}</small></span>
-      </label>
-    );
-  };
+  const numero = (k) => <CampoNumero key={k} k={k} valor={f[k]} aoMudar={(v) => { setF({ ...f, [k]: v }); setOk(''); }} />;
   const vencido = av.ate && av.ate < hojeIso();
   const noAr = av.ativo && av.texto.trim().length >= 3 && !vencido;
   const fechadosTexto = MODS.filter((m) => (fechados[m] || []).length).map((m) => (fechados[m].length === 7 ? `${m}: todos os dias` : `${m}: ${SEMANA.filter((d) => fechados[m].includes(d)).map((d) => DIAS[d]).join(', ')}`));
@@ -164,7 +208,7 @@ function Site() {
       <div className="st-resumo" aria-live="polite">
         <span className={`st-resumo__item${noAr ? ' st-resumo__item--on' : ''}`}><strong>Aviso no topo</strong>{noAr ? (av.ate ? `no ar até ${dataBR(av.ate)}` : 'no ar') : 'desligado'}</span>
         <span className={`st-resumo__item${fechadosTexto.length ? ' st-resumo__item--alerta' : ' st-resumo__item--on'}`}><strong>Reservas pelo site</strong>{fechadosTexto.length ? `só recepção · ${fechadosTexto.join(' · ')}` : 'abertas em todos os dias'}</span>
-        <span className="st-resumo__item"><strong>Prazos</strong>reserva {f.reservarAteHorasAntes} h antes · cancela até {f.cancelarAteHorasAntes} h antes</span>
+        <span className="st-resumo__item"><strong>Prazos</strong>reserva {String(f.reservarAteHorasAntes ?? '') || '—'} h antes · cancela até {String(f.cancelarAteHorasAntes ?? '') || '—'} h antes</span>
       </div>
 
       <div className="cg-regras">
@@ -249,12 +293,13 @@ function Site() {
         </div>
         <BotaoAcao className="botao botao--cheio" acao={async () => {
           setOk(''); setErroS('');
+          if (errosDosNumeros(f, PRAZOS_SITE).length) { setErroS('Confira os prazos marcados antes de salvar.'); return; }
           try {
             const ajustes = Object.fromEntries(PRAZOS_SITE.map((k) => [k, Number(f[k])]));
             ajustes.siteAviso = { ativo: !!av.ativo, texto: av.texto, ate: av.ate || '' };
             ajustes.siteSemReserva = fechados;
             const r = await chamar('salvarAjustes', { ajustes });
-            setDados(r); setOk('Salvo. O site já mostra as mudanças (quem está com o site aberto vê em até 5 minutos).');
+            reiniciar(r); setDados(r); setOk('Salvo. O site já mostra as mudanças (quem está com o site aberto vê em até 5 minutos).');
           } catch (e) { setErroS(e.message); }
         }}>Salvar o site</BotaoAcao>
       </div>
@@ -310,26 +355,25 @@ function CampoPct({ valor, aoMudar, rotulo, vazio }) {
   );
 }
 
-function Taxas() {
+const montarTaxas = (d) => ({ rede: comoTexto(d.taxasRede), infinite: comoTexto(d.taxas), desde: d.redeDesde || '', liquida: d.comissaoLiquida !== false });
+function Taxas({ aoSujar }) {
   const { chamar } = useBancada();
   const { dados, erro, carregando, setDados } = useDados('ajustes', {});
-  const [tabs, setTabs] = useState(null);
+  const [form, setForm, sujo, reiniciar] = useFormDe(dados, montarTaxas);
   const [qual, setQual] = useState('rede');
-  const [desde, setDesde] = useState('');
-  const [liquida, setLiquida] = useState(true);
   const [aviso, setAviso] = useState('');
   const [erroS, setErroS] = useState('');
-  useEffect(() => {
-    if (!dados) return;
-    setTabs({ rede: comoTexto(dados.taxasRede), infinite: comoTexto(dados.taxas) });
-    setDesde(dados.redeDesde || '');
-    setLiquida(dados.comissaoLiquida !== false);
-  }, [dados]);
-  if (carregando && !tabs) return <Esqueleto linhas={6} altura={48} />;
-  if (!tabs) return <Erro>{erro}</Erro>;
+  useAvisarSujo(sujo, aoSujar);
+  if (carregando && !form) return <Esqueleto linhas={6} altura={48} />;
+  if (!form) return <Erro>{erro}</Erro>;
+  const { desde, liquida } = form;
+  const tabs = form;
+  const mudar = (mud) => { setForm({ ...form, ...mud }); setAviso(''); };
+  const setDesde = (v) => mudar({ desde: v });
+  const setLiquida = (v) => mudar({ liquida: v });
   const rede = qual === 'rede';
-  const t = tabs[qual];
-  const setT = (n) => setTabs({ ...tabs, [qual]: n });
+  const t = form[qual];
+  const setT = (n) => mudar({ [qual]: n });
   const mudaCredito = (g, i, v) => setT({ ...t, credito: { ...t.credito, [g]: t.credito[g].map((x, k) => (k === i ? v : x)) } });
   const mudaLink = (i, v) => setT({ ...t, link: t.link.map((x, k) => (k === i ? v : x)) });
   const pendentes = faltando(t, !rede);
@@ -354,11 +398,7 @@ function Taxas() {
               : <>Ainda sem data: todas as vendas usam a tabela da <strong>InfinitePay</strong>. Escolha o dia em que a maquininha da Rede começou a ser usada e salve.</>}
           </p>
         </div>
-        <div className="b-seg-linha" role="tablist" aria-label="Tabela">
-          {TABELAS.map(([k, nome]) => (
-            <button key={k} type="button" role="tab" aria-selected={qual === k} className={`tx-aba${qual === k ? ' tx-aba--ativa' : ''}`} onClick={() => setQual(k)}>{nome}</button>
-          ))}
-        </div>
+        <Segmento rotulo="Tabela" itens={TABELAS} atual={qual} aoMudar={setQual} />
       </section>
       {pendentes.length > 0 && (
         <Aviso tom="aviso" titulo="Faltam as taxas de 2x a 12x">
@@ -460,7 +500,7 @@ function Taxas() {
           setAviso(''); setErroS('');
           try {
             const r = await chamar('salvarAjustes', { ajustes: { taxas: paraSalvar(tabs.infinite, true), taxasRede: paraSalvar(tabs.rede, false), redeDesde: desde, comissaoLiquida: liquida } });
-            setDados(r); setAviso(desde ? `Salvo. Do dia ${dataBR(desde)} em diante o balcão usa a tabela da Rede.` : 'Salvo. Sem data da Rede: tudo segue a tabela da InfinitePay.');
+            reiniciar(r); setDados(r); setAviso(desde ? `Salvo. Do dia ${dataBR(desde)} em diante o balcão usa a tabela da Rede.` : 'Salvo. Sem data da Rede: tudo segue a tabela da InfinitePay.');
           } catch (e) { setErroS(e.message); }
         }}>Salvar taxas</BotaoAcao>
       </div>
@@ -588,7 +628,7 @@ function Registro() {
         <ul className="b-itens cg-registro">
           {lista.slice(0, ate).map((r, i) => (
             <li key={i} className="b-item cg-reg">
-              <span className="cg-reg__quando">{r.quando.slice(0, 16).replace(/^(\d{4})-(\d{2})-(\d{2})/, '$3/$2')}</span>
+              <span className="cg-reg__quando">{quandoBR(r.quando)}</span>
               <div className="b-item__corpo">
                 <span className="b-item__titulo">{r.acao}</span>
                 {r.detalhe && <span className="cg-reg__detalhe">{r.detalhe}</span>}

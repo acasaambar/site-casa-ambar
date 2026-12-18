@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useBancada } from './sessao.jsx';
-import { useDados, Esqueleto, Erro, Modal, BotaoAcao, Vazio, Tag, Aviso, plural, DIAS, DIAS_LONGOS } from './ui.jsx';
+import { useDados, Esqueleto, Erro, Modal, BotaoAcao, Vazio, Tag, Aviso, useMudou, plural, DIAS, DIAS_LONGOS } from './ui.jsx';
 import { Interruptor, BlocoForm, Barra } from './CatalogoPecas.jsx';
 import { rolagemSuave } from '../lib/movimento.js';
 import './css/grade-aulas.css';
@@ -24,6 +24,8 @@ const noDia = (d) => `${d === 0 || d === 6 ? 'no' : 'na'} ${DIAS_LONGOS[d].toLow
 const juntar = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}`);
 
 // a grade inteira + salvar (o servidor grava a lista toda e devolve a grade como ficou)
+// aplicar: lê a grade de novo no servidor (a cópia da tela pode ter minutos) e põe só esta mudança por cima;
+// se a aula aberta mudou em outro aparelho enquanto a folha estava aberta, avisa em vez de desfazer a mudança de lá
 export function useGrade() {
   const { chamar } = useBancada();
   const g = useDados('grade', {}, true, Array.isArray);
@@ -32,7 +34,22 @@ export function useGrade() {
     g.setDados(nova);
     return nova;
   };
-  return { ...g, salvar };
+  const aplicar = async ({ original = '', antes = null, novas = [], conferir }) => {
+    const fresca = await chamar('grade', {});
+    if (!Array.isArray(fresca)) throw new Error('Não deu para ler a grade agora. Tente de novo.');
+    g.setDados(fresca);
+    if (original) {
+      const agora = fresca.find((l) => chaveAula(l) === original);
+      if (!agora || JSON.stringify(limpar(agora)) !== JSON.stringify(limpar(antes))) {
+        throw new Error('Esta aula foi mudada em outro aparelho enquanto a folha estava aberta. A grade já foi atualizada: feche, abra a aula de novo e confira.');
+      }
+    }
+    const resto = fresca.filter((l) => chaveAula(l) !== original);
+    const problema = conferir?.(resto);
+    if (problema) throw new Error(`${problema} (a grade mudou em outro aparelho)`);
+    return salvar([...resto, ...novas]);
+  };
+  return { ...g, salvar, aplicar };
 }
 
 // "4 aulas por semana · seg, qua e sex" (para a lista de profissionais)
@@ -80,16 +97,16 @@ export function GradeSemanal() {
   const [aviso, setAviso] = useState('');
   const [destaque, setDestaque] = useDestaque();
   if (g.carregando && !linhas) return <Esqueleto linhas={5} altura={52} />;
-  if (!linhas) return <Erro>{g.erro}</Erro>;
+  if (!linhas) return <ErroGrade erro={g.erro} aoTentar={g.recarregar} />;
   const ativas = linhas.filter((l) => l.ativo);
   const pausadas = linhas.length - ativas.length;
   const porMod = MODALIDADES.map((m) => [m, ativas.filter((l) => l.modalidade === m).length]);
   const visiveis = linhas.filter((l) => (!mod || l.modalidade === mod) && (!quem || mesmaPessoa(l.professor, quem)));
-  const salvar = async (novas, chaves, msg) => {
-    await g.salvar(novas);
+  const salvar = async (mudanca, chaves, msg) => {
+    const grade = await g.aplicar(mudanca);
     setEditar(null);
     // a aula nova precisa aparecer mesmo com um filtro ligado
-    const feitas = novas.filter((l) => chaves.includes(chaveAula(l)));
+    const feitas = grade.filter((l) => chaves.includes(chaveAula(l)));
     if (feitas.some((l) => (mod && l.modalidade !== mod) || (quem && !mesmaPessoa(l.professor, quem)))) { setMod(''); setQuem(''); }
     setAviso(msg);
     setDestaque(chaves);
@@ -120,6 +137,15 @@ export function GradeSemanal() {
         : <SemanaDeAulas linhas={visiveis} destaque={destaque} aoAbrir={(l) => setEditar(l)} aoNovo={(d) => setEditar({ nova: true, dias: [d], professor: quem, modalidade: mod || 'Yoga' })} />}
       {editar && <EditarAula aula={editar} linhas={linhas} professores={professores} aoFechar={() => setEditar(null)} aoSalvar={salvar} />}
     </>
+  );
+}
+
+function ErroGrade({ erro, aoTentar }) {
+  return (
+    <div className="ga-erro">
+      <Erro>{erro || 'Não deu para abrir a grade.'}</Erro>
+      <button type="button" className="botao botao--linha botao--p" onClick={aoTentar}>Tentar de novo</button>
+    </div>
   );
 }
 
@@ -192,42 +218,57 @@ export function EditarAula({ aula, linhas, professores, pessoa, aoFechar, aoSalv
   const [vagasMexidas, setVagasMexidas] = useState(!nova);
   const [outra, setOutra] = useState(!!prof0 && !professores.some((n) => mesmaPessoa(n, prof0)));
   const [erro, setErro] = useState('');
-  const set = (campo, v) => setF((x) => ({ ...x, [campo]: v }));
-  const alternarDia = (d) => setF((x) => ({ ...x, dias: nova ? (x.dias.includes(d) ? x.dias.filter((y) => y !== d) : [...x.dias, d]) : [d] }));
+  // erro de um campo: aparece colado nele e o foco vai para ele
+  const [erroCampo, setErroCampo] = useState({ campo: '', msg: '' });
+  const id = useId();
+  const sujo = useMudou(f);
+  const falha = (campo, msg) => { setErroCampo({ campo, msg }); requestAnimationFrame(() => document.getElementById(`${id}-${campo}`)?.focus()); };
+  const erroDe = (campo) => (erroCampo.campo === campo ? <span className="erro ga-erro-campo" id={`${id}-${campo}-erro`} role="alert">{erroCampo.msg}</span> : null);
+  const invalido = (campo) => (erroCampo.campo === campo ? { 'aria-invalid': true, 'aria-describedby': `${id}-${campo}-erro` } : {});
+  const set = (campo, v) => { setF((x) => ({ ...x, [campo]: v })); if (erroCampo.campo) setErroCampo({ campo: '', msg: '' }); };
+  const alternarDia = (d) => { if (erroCampo.campo) setErroCampo({ campo: '', msg: '' }); setF((x) => ({ ...x, dias: nova ? (x.dias.includes(d) ? x.dias.filter((y) => y !== d) : [...x.dias, d]) : [d] })); };
   const mudarModalidade = (m) => setF((x) => ({ ...x, modalidade: m, capacidade: vagasMexidas ? x.capacidade : String(VAGAS_PADRAO[m]) }));
   const resto = linhas.filter((l) => chaveAula(l) !== original);
 
   async function salvar() {
     setErro('');
+    setErroCampo({ campo: '', msg: '' });
     const hora = String(f.hora || '').slice(0, 5);
     const vagas = Number(f.capacidade);
     const professor = f.professor.trim();
-    if (!f.dias.length) { setErro('Escolha o dia da aula.'); return; }
-    if (!/^\d{2}:\d{2}$/.test(hora)) { setErro('Escolha o horário da aula.'); return; }
-    if (!professor) { setErro('Escolha quem dá a aula.'); return; }
-    if (!(vagas >= 1 && vagas <= 30)) { setErro('As vagas vão de 1 a 30.'); return; }
+    if (!f.dias.length) { falha('dias', 'Escolha o dia da aula.'); return; }
+    if (!/^\d{2}:\d{2}$/.test(hora)) { falha('hora', 'Escolha o horário da aula.'); return; }
+    if (!(vagas >= 1 && vagas <= 30)) { falha('vagas', 'As vagas vão de 1 a 30.'); return; }
+    if (!professor) { falha('professor', 'Escolha quem dá a aula.'); return; }
     const novas = ordenar(f.dias).map((dia) => ({ dia, hora, modalidade: f.modalidade, professor, capacidade: vagas, ativo: f.ativo }));
-    for (const n of novas) {
-      if (resto.some((l) => chaveAula(l) === chaveAula(n))) { setErro(`Já existe ${n.modalidade} ${noDia(n.dia)} às ${hora}. Abra essa aula na grade para mudar.`); return; }
-      const choque = n.ativo && resto.find((l) => l.ativo && l.dia === n.dia && l.hora === hora && mesmaPessoa(l.professor, professor));
-      if (choque) { setErro(`${professor} já dá ${choque.modalidade} ${noDia(n.dia)} às ${hora}.`); return; }
-    }
+    // aula repetida ou a mesma pessoa em duas aulas na mesma hora (confere de novo com a grade lida na hora de salvar)
+    const conflito = (base) => {
+      for (const n of novas) {
+        if (base.some((l) => chaveAula(l) === chaveAula(n))) return `Já existe ${n.modalidade} ${noDia(n.dia)} às ${hora}. Abra essa aula na grade para mudar.`;
+        const choque = n.ativo && base.find((l) => l.ativo && l.dia === n.dia && l.hora === hora && mesmaPessoa(l.professor, professor));
+        if (choque) return `${professor} já dá ${choque.modalidade} ${noDia(n.dia)} às ${hora}.`;
+      }
+      return '';
+    };
+    const problema = conflito(resto);
+    if (problema) { falha('hora', problema); return; }
     const quando = juntar(novas.map((n) => DIAS[n.dia]));
     const msg = nova
       ? `${plural(novas.length, 'Aula adicionada', 'Aulas adicionadas')}: ${f.modalidade} ${novas.length > 1 ? `(${quando})` : noDia(novas[0].dia)} às ${hora} com ${professor}. O site já mostra.`
       : `Aula salva: ${f.modalidade} ${noDia(novas[0].dia)} às ${hora} com ${professor}.`;
-    try { await aoSalvar([...resto, ...novas], novas.map(chaveAula), msg); } catch (e) { setErro(e.message); }
+    try { await aoSalvar({ original, antes: nova ? null : aula, novas, conferir: conflito }, novas.map(chaveAula), msg); } catch (e) { setErro(e.message); }
   }
 
   return (
-    <Modal rotulo={nova ? 'Nova aula' : 'Aula da grade'} titulo={nova ? 'Adicionar aula' : `${aula.modalidade} ${noDia(aula.dia)} às ${aula.hora}`} aoFechar={aoFechar}>
+    <Modal rotulo={nova ? 'Nova aula' : 'Aula da grade'} titulo={nova ? 'Adicionar aula' : `${aula.modalidade} ${noDia(aula.dia)} às ${aula.hora}`} aoFechar={aoFechar} sujo={sujo}>
       <div className="b-form">
         <BlocoForm titulo={nova ? 'Em que dias' : 'Dia'} ajuda={nova ? 'Marque mais de um dia para criar a mesma aula em todos eles, no mesmo horário.' : undefined}>
-          <div className="ga-dias" role="group" aria-label="Dias da semana">
+          <div className="ga-dias" role="group" aria-label="Dias da semana" id={`${id}-dias`} tabIndex={-1} {...invalido('dias')}>
             {ORDEM.map((d) => (
               <button key={d} type="button" className="ga-chip ga-chip--dia" aria-pressed={f.dias.includes(d)} onClick={() => alternarDia(d)} aria-label={DIAS_LONGOS[d]}>{DIAS[d]}</button>
             ))}
           </div>
+          {erroDe('dias')}
         </BlocoForm>
         <BlocoForm titulo="Aula">
           <div className="ga-chips" role="group" aria-label="Modalidade">
@@ -235,24 +276,25 @@ export function EditarAula({ aula, linhas, professores, pessoa, aoFechar, aoSalv
           </div>
           <div className="b-linha2">
             <label className="b-campo"><span className="rotulo">Horário</span>
-              <input type="time" value={f.hora} step={300} onChange={(e) => set('hora', e.target.value)} /></label>
+              <input type="time" id={`${id}-hora`} value={f.hora} step={300} onChange={(e) => set('hora', e.target.value)} {...invalido('hora')} />{erroDe('hora')}</label>
             <label className="b-campo"><span className="rotulo">Vagas</span>
-              <input type="number" inputMode="numeric" min={1} max={30} value={f.capacidade} onChange={(e) => { setVagasMexidas(true); set('capacidade', e.target.value.replace(/\D/g, '').slice(0, 2)); }} /></label>
+              <input type="number" id={`${id}-vagas`} inputMode="numeric" min={1} max={30} value={f.capacidade} onChange={(e) => { setVagasMexidas(true); set('capacidade', e.target.value.replace(/\D/g, '').slice(0, 2)); }} {...invalido('vagas')} />{erroDe('vagas')}</label>
           </div>
           {pessoa
             ? <p className="ga-quem">Quem dá a aula: <strong>{pessoa}</strong></p>
             : (
               <>
                 <label className="b-campo"><span className="rotulo">Quem dá a aula</span>
-                  <select value={outra ? '__outra' : (professores.find((n) => mesmaPessoa(n, f.professor)) || '')}
+                  <select id={outra ? undefined : `${id}-professor`} {...(outra ? {} : invalido('professor'))} value={outra ? '__outra' : (professores.find((n) => mesmaPessoa(n, f.professor)) || '')}
                     onChange={(e) => { if (e.target.value === '__outra') { setOutra(true); set('professor', ''); } else { setOutra(false); set('professor', e.target.value); } }}>
                     <option value="">Escolha…</option>
                     {professores.map((n) => <option key={n} value={n}>{n}</option>)}
                     <option value="__outra">Outra pessoa…</option>
                   </select>
+                  {!outra && erroDe('professor')}
                 </label>
                 {outra && <label className="b-campo"><span className="rotulo">Nome de quem dá a aula</span>
-                  <input value={f.professor} onChange={(e) => set('professor', e.target.value)} placeholder="Como aparece na agenda" /></label>}
+                  <input id={`${id}-professor`} {...invalido('professor')} value={f.professor} onChange={(e) => set('professor', e.target.value)} placeholder="Como aparece na agenda" />{erroDe('professor')}</label>}
               </>
             )}
           <Interruptor checked={f.ativo} onChange={(e) => set('ativo', e.target.checked)} detalhe="Desligada, some do site e da agenda (as reservas feitas continuam)">Aula ativa</Interruptor>
@@ -264,7 +306,7 @@ export function EditarAula({ aula, linhas, professores, pessoa, aoFechar, aoSalv
         <BotaoAcao className="botao botao--cheio" acao={salvar}>{nova ? (f.dias.length > 1 ? `Adicionar ${f.dias.length} aulas` : 'Adicionar aula') : 'Salvar aula'}</BotaoAcao>
         {!nova && (
           <BotaoAcao className="botao botao--linha botao--p cg-perigo" confirmar={`Tirar ${aula.modalidade} ${noDia(aula.dia)} às ${aula.hora} da grade?`}
-            acao={async () => { setErro(''); try { await aoSalvar(resto, [], `Aula tirada da grade: ${aula.modalidade} ${noDia(aula.dia)} às ${aula.hora}.`); } catch (e) { setErro(e.message); } }}>
+            acao={async () => { setErro(''); try { await aoSalvar({ original, antes: aula, novas: [] }, [], `Aula tirada da grade: ${aula.modalidade} ${noDia(aula.dia)} às ${aula.hora}.`); } catch (e) { setErro(e.message); } }}>
             Tirar esta aula da grade
           </BotaoAcao>
         )}
@@ -284,10 +326,10 @@ export function AulasDaPessoa({ nome, modalidades = [], aoMudar }) {
   const minhas = useMemo(() => ordenar((linhas || []).filter((l) => mesmaPessoa(l.professor, nome))), [linhas, nome]);
   if (!nome) return <Aviso tom="info">Escreva o nome acima para montar os dias e horários das aulas.</Aviso>;
   if (g.carregando && !linhas) return <Esqueleto linhas={2} altura={40} />;
-  if (!linhas) return <Erro>{g.erro}</Erro>;
+  if (!linhas) return <ErroGrade erro={g.erro} aoTentar={g.recarregar} />;
   const ativas = minhas.filter((l) => l.ativo);
-  const salvar = async (novas, chaves, msg) => {
-    const grade = await g.salvar(novas);
+  const salvar = async (mudanca, chaves, msg) => {
+    const grade = await g.aplicar(mudanca);
     setEditar(null);
     setAviso(msg);
     setDestaque(chaves);
@@ -295,8 +337,15 @@ export function AulasDaPessoa({ nome, modalidades = [], aoMudar }) {
   };
   return (
     <div className="ga-pessoa">
-      <div className="ga-pessoa__dias" aria-label="Dias de aula">
-        {ORDEM.map((d) => <span key={d} className={`ga-diazinho${ativas.some((l) => l.dia === d) ? ' ga-diazinho--on' : ''}`} title={DIAS_LONGOS[d]}>{DIAS[d]}</span>)}
+      <div className="ga-pessoa__dias" role="group" aria-label="Dias de aula">
+        {ORDEM.map((d) => {
+          const n = ativas.filter((l) => l.dia === d).length;
+          return (
+            <span key={d} className={`ga-diazinho${n ? ' ga-diazinho--on' : ''}`} title={`${DIAS_LONGOS[d]}: ${n ? plural(n, 'aula', 'aulas') : 'sem aula'}`}>
+              <span aria-hidden="true">{DIAS[d]}</span><span className="b-so-leitor">{DIAS_LONGOS[d]}: {n ? plural(n, 'aula', 'aulas') : 'sem aula'}</span>
+            </span>
+          );
+        })}
         <span className="ga-pessoa__resumo">{ativas.length ? `${plural(ativas.length, 'aula', 'aulas')} por semana` : 'Nenhuma aula na grade ainda'}</span>
       </div>
       {aviso && <Aviso tom="ok">{aviso}</Aviso>}

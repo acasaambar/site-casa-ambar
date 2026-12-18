@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import './css/vendas.css';
 import { BotaoRecibo } from './Recibo.jsx';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useBancada, pode } from './sessao.jsx';
-import { useDados, useEsquecerPedidoDaRota, Esqueleto, Erro, Cabecalho, Kpi, Modal, BotaoAcao, Abas, Segmento, Aviso, Ajuda, Tag, Vazio, CampoBandeira, LinhasDePagamento, LINHA_PAGAMENTO, resumoLinhas, METODOS, ehCartao, faltaBandeira,
+import { useDados, useEsquecerPedidoDaRota, Esqueleto, Erro, Cabecalho, Kpi, Modal, BotaoAcao, Abas, Segmento, Aviso, Ajuda, Tag, Vazio, CampoBandeira, LinhasDePagamento, LINHA_PAGAMENTO, resumoLinhas, METODOS, ehCartao, faltaBandeira, useMudou,
   real, kpiReal, hojeIso, somarDias, dataBR, dataCurta, cpfFmt, baixarCSV, plural, numBR } from './ui.jsx';
 import { VenderModal } from './Alunos.jsx';
 import { ListaVales } from './Vales.jsx';
@@ -42,6 +42,22 @@ const passaNoFiltro = (p, filtro) => {
   if (filtro === 'site') return p.origem === 'site';
   return true;
 };
+// taxa em % no jeito brasileiro (3,15%)
+const pct = (n) => `${Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+const MIN_MOTIVO = 3;
+
+// motivo obrigatório (corrigir, excluir, estorno): diz o que falta em vez de só deixar o botão apagado
+function CampoMotivo({ rotulo, valor, aoMudar, placeholder }) {
+  const id = useId();
+  const falta = valor.trim().length < MIN_MOTIVO;
+  return (
+    <label className="b-campo"><span className="rotulo">{rotulo}</span>
+      <input value={valor} onChange={(e) => aoMudar(e.target.value)} maxLength={200} placeholder={placeholder} aria-describedby={id} />
+      <small id={id} className={`rc-dica${falta ? '' : ' rc-dica--ok'}`}>{falta ? `Escreva o motivo (mín. ${MIN_MOTIVO} letras)` : 'Motivo anotado'}</small>
+    </label>
+  );
+}
+
 const TOM_SITUACAO = { pago: 'ok', pendente: 'aviso', estornado: 'apagado', expirado: 'apagado', descartado: 'apagado', excluido: 'apagado' };
 const NOME_SITUACAO = { excluido: 'excluída' };
 
@@ -85,9 +101,14 @@ function ListaVendas({ abas }) {
       }>Tudo o que entrou no caixa, do site e do balcão</Cabecalho>
       {abas}
       <div className="vn-periodo" role="group" aria-label="Período">
-        <label className="vn-periodo__campo"><span>De</span><input type="date" value={de} onChange={(e) => e.target.value && setDe(e.target.value)} /></label>
-        <label className="vn-periodo__campo"><span>Até</span><input type="date" value={ate} onChange={(e) => e.target.value && setAte(e.target.value)} /></label>
+        <label className="vn-periodo__campo"><span>De</span><input type="date" value={de} max={ate} aria-invalid={de > ate || undefined} onChange={(e) => e.target.value && setDe(e.target.value)} /></label>
+        <label className="vn-periodo__campo"><span>Até</span><input type="date" value={ate} min={de} aria-invalid={de > ate || undefined} onChange={(e) => e.target.value && setAte(e.target.value)} /></label>
       </div>
+      {de > ate && (
+        <Aviso tom="aviso" acao={<button type="button" className="botao botao--linha botao--p" onClick={() => { setDe(ate); setAte(de); }}>Inverter as datas</button>}>
+          “De” está depois de “Até”: nenhuma venda cabe neste período.
+        </Aviso>
+      )}
       <section className="b-kpis">
         <Kpi rotulo="Recebido no período" valor={kpiReal(total)} detalhe={plural(pagos.filter((p) => p.valor > 0).length, 'venda', 'vendas')} />
         {verLiquido && <Kpi rotulo="Líquido no período" valor={kpiReal(total - taxas)} detalhe={taxas > 0 ? `${real(taxas)} de taxa da maquininha` : 'sem taxas no período'} />}
@@ -101,7 +122,7 @@ function ListaVendas({ abas }) {
         </div>
         <div className="b-filtros vn-chips" role="group" aria-label="Filtrar vendas">
           {FILTROS.map(([id, t]) => (
-            <button key={id} type="button" className={`b-chip${filtro === id ? ' b-chip--ativo' : ''}`} onClick={() => setFiltro(id)}>{t}{dados && contagem[id] > 0 && <span>{contagem[id]}</span>}</button>
+            <button key={id} type="button" className={`b-chip${filtro === id ? ' b-chip--ativo' : ''}`} aria-pressed={filtro === id} onClick={() => setFiltro(id)}>{t}{dados && contagem[id] > 0 && <span>{contagem[id]}</span>}</button>
           ))}
         </div>
       </div>
@@ -159,7 +180,7 @@ function ListaVendas({ abas }) {
                 </div>
                 <div className="vn-venda__valor">
                   <strong className={p.status === 'excluido' ? 'b-riscado' : undefined}>{real(p.valor)}</strong>
-                  {p.taxa > 0 && <small title={`Taxa estimada da maquininha: ${real(p.taxa)} (${String(p.taxaPct).replace('.', ',')}%)`}>líquido {real(p.liquido)}</small>}
+                  {p.taxa > 0 && <small title={`Taxa estimada da maquininha: ${real(p.taxa)} (${pct(p.taxaPct)})`}>líquido {real(p.liquido)}</small>}
                 </div>
                 <div className="vn-venda__rodape">
                   <span className="vn-venda__data" title={dataBR(p.pagoEm || p.criadoEm)}>{dataCurta(p.pagoEm || p.criadoEm)}</span>
@@ -168,7 +189,7 @@ function ListaVendas({ abas }) {
                     <small>{[p.bandeira, Number(p.parcelas) > 1 ? `${p.parcelas}x` : '', p.origem].filter(Boolean).join(' · ')}</small>
                   </span>
                   <span className="vn-venda__acoes">
-                    {devolverEsta && <BotaoAcao className="botao botao--linha botao--p" acao={async () => { await chamar('marcarDevolvido', { orderNsu: p.orderNsu }); recarregar(); }}>Já devolvi</BotaoAcao>}
+                    {devolverEsta && <BotaoAcao className="botao botao--linha botao--p" confirmar={`Os juros de ${p.nome} já foram devolvidos? A venda sai de “Juros a devolver”.`} acao={async () => { await chamar('marcarDevolvido', { orderNsu: p.orderNsu }); recarregar(); }}>Já devolvi</BotaoAcao>}
                     {p.status === 'pago' && <button type="button" className="botao botao--fantasma botao--p" onClick={() => setAberta(p)} aria-label={`Editar venda de ${p.nome}`}>Editar</button>}
                     {p.recibo && <a className="botao botao--fantasma botao--p" href={p.recibo} target="_blank" rel="noreferrer" aria-label={`Recibo da venda de ${p.nome}`}>Recibo</a>}
                   </span>
@@ -282,8 +303,9 @@ function VendaAberta({ p, aoFechar, aoMudar }) {
   const [vista, setVista] = useState(podeMexer && !comVale ? 'corrigir' : podeMexer ? 'excluir' : 'estorno');
   const forma = p.formas?.length > 1 ? p.formas.map((x) => `${x.metodo}${x.bandeira ? ' ' + x.bandeira : ''}${x.parcelas > 1 ? ' ' + x.parcelas + 'x' : ''} ${real(x.valor)}`).join(' + ') : (p.metodo || '—') + (p.bandeira ? ' ' + p.bandeira : '') + (Number(p.parcelas) > 1 ? ' ' + p.parcelas + 'x' : '');
   const opcoes = [!comVale && ['corrigir', 'Corrigir'], ['excluir', 'Excluir'], ['estorno', 'Estorno']].filter(Boolean);
+  const [sujo, setSujo] = useState(false); // algo digitado em corrigir/excluir/estorno: perguntar antes de fechar
   return (
-    <Modal rotulo={`${p.nome} · ${dataBR(p.pagoEm || p.criadoEm)}`} titulo="Venda" aoFechar={aoFechar}>
+    <Modal rotulo={`${p.nome} · ${dataBR(p.pagoEm || p.criadoEm)}`} titulo="Venda" aoFechar={aoFechar} sujo={sujo}>
       <section className="vn-resumo">
         <div className="vn-resumo__topo">
           <div className="vn-resumo__quem">
@@ -301,7 +323,7 @@ function VendaAberta({ p, aoFechar, aoMudar }) {
           <div><dt>Forma</dt><dd>{forma}</dd></div>
           <div><dt>Origem</dt><dd>{p.origem}</dd></div>
           {p.liquido != null && p.status === 'pago' && (
-            <div><dt>Líquido</dt><dd><strong>{real(p.liquido)}</strong><small>{p.taxa > 0 ? `taxa estimada ${real(p.taxa)} (${String(p.taxaPct).replace('.', ',')}%)` : 'sem taxa'}</small></dd></div>
+            <div><dt>Líquido</dt><dd><strong>{real(p.liquido)}</strong><small>{p.taxa > 0 ? `taxa estimada ${real(p.taxa)} (${pct(p.taxaPct)})` : 'sem taxa'}</small></dd></div>
           )}
           {p.registradoPor && <div><dt>Lançada por</dt><dd>{p.registradoPor.split('@')[0]}{p.pagoEm ? ` · ${p.pagoEm.slice(11, 16)}` : ''}</dd></div>}
           {p.observacao && <div className="vn-dados__largo"><dt>Observação</dt><dd>{obsLegivel(p.observacao)}</dd></div>}
@@ -320,21 +342,21 @@ function VendaAberta({ p, aoFechar, aoMudar }) {
           </details>
         </div>
       ) : !doBalcao ? (
-        <Estorno p={p} aoEstornar={aoMudar} />
+        <Estorno p={p} aoEstornar={aoMudar} aoSujar={setSujo} />
       ) : (
         <>
           {!podeMexer && <Aviso tom="aviso">A recepção corrige ou exclui só as vendas lançadas hoje. Para esta, peça à administração.</Aviso>}
-          {podeMexer && <Segmento rotulo="O que fazer" atual={vista} aoMudar={setVista} itens={opcoes} />}
-          {vista === 'corrigir' && podeMexer && <CorrigirVenda p={p} aoSalvar={aoMudar} />}
-          {vista === 'excluir' && podeMexer && <ExcluirVenda p={p} aoExcluir={aoMudar} />}
-          {vista === 'estorno' && <Estorno p={p} aoEstornar={aoMudar} />}
+          {podeMexer && <Segmento rotulo="O que fazer" atual={vista} aoMudar={(v) => { setVista(v); setSujo(false); }} itens={opcoes} />}
+          {vista === 'corrigir' && podeMexer && <CorrigirVenda p={p} aoSalvar={aoMudar} aoSujar={setSujo} />}
+          {vista === 'excluir' && podeMexer && <ExcluirVenda p={p} aoExcluir={aoMudar} aoSujar={setSujo} />}
+          {vista === 'estorno' && <Estorno p={p} aoEstornar={aoMudar} aoSujar={setSujo} />}
         </>
       )}
     </Modal>
   );
 }
 
-function CorrigirVenda({ p, aoSalvar }) {
+function CorrigirVenda({ p, aoSalvar, aoSujar }) {
   const { chamar } = useBancada();
   const [metodo, setMetodo] = useState(FORMAS_CORRIGIR.includes(p.metodo) ? p.metodo : 'Pix');
   const [bandeira, setBandeira] = useState(p.bandeira || '');
@@ -349,9 +371,13 @@ function CorrigirVenda({ p, aoSalvar }) {
   const cortesia = metodo === 'Cortesia';
   const parcela = metodo === 'Cartão de crédito' || metodo === 'Link InfinitePay' || metodo === 'Link Rede';
   const valorNum = cortesia ? 0 : numBR(valor);
-  const valorRuim = !cortesia && (valor.trim() === '' || isNaN(valorNum) || valorNum < 0);
+  // só números no jeito brasileiro ("150", "1.200,50", "99.90"); numBR transformava "abc" em 0 sem avisar
+  const valorRuim = !cortesia && (valor.trim() === '' || !/^\d[\d.]*(,\d{1,2})?$/.test(valor.trim()) || isNaN(valorNum) || valorNum < 0);
   const somaFormas = resumoLinhas(formas || [], valorNum);
   const formasRuins = !!formas && (!somaFormas.ok || cortesia);
+  const idValor = useId();
+  const mudou = useMudou({ metodo, bandeira, parcelas, valor, dataVenda, obs, motivo, formas });
+  useEffect(() => { aoSujar?.(mudou); }, [mudou]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="b-form">
       {formas ? (
@@ -381,18 +407,18 @@ function CorrigirVenda({ p, aoSalvar }) {
       <div className="vd-linha">
         {!cortesia && (
           <label className="b-campo"><span className="rotulo">Valor recebido (R$)</span>
-            <input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} aria-invalid={valorRuim} /></label>
+            <input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} aria-invalid={valorRuim || undefined} aria-describedby={valorRuim ? idValor : undefined} />
+            {valorRuim && <span id={idValor} className="rc-erro-campo">{valor.trim() === '' ? 'Digite o valor recebido' : 'Valor inválido. Ex.: 150,00'}</span>}</label>
         )}
         <label className="b-campo"><span className="rotulo">Data da venda</span>
           <input type="date" value={dataVenda} min={somarDias(hojeIso(), -120)} max={hojeIso()} onChange={(e) => e.target.value && setDataVenda(e.target.value)} /></label>
       </div>
       <label className="b-campo"><span className="rotulo">Observação (opcional)</span>
         <input value={obs} onChange={(e) => setObs(e.target.value)} maxLength={250} /></label>
-      <label className="b-campo"><span className="rotulo">Motivo da correção</span>
-        <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Ex.: foi no débito, não no crédito" /></label>
+      <CampoMotivo rotulo="Motivo da correção" valor={motivo} aoMudar={setMotivo} placeholder="Ex.: foi no débito, não no crédito" />
       <p className="vn-nota">Fica anotado quem corrigiu, quando e como estava antes. Para trocar quem comprou ou o item, exclua e registre de novo.</p>
       <Erro>{erro}</Erro>
-      <BotaoAcao className="botao botao--cheio" disabled={valorRuim || formasRuins || motivo.trim().length < 3 || (!formas && ehCartao(metodo) && faltaBandeira(metodo, bandeira))} acao={async () => {
+      <BotaoAcao className="botao botao--cheio" disabled={valorRuim || formasRuins || motivo.trim().length < MIN_MOTIVO || (!formas && ehCartao(metodo) && faltaBandeira(metodo, bandeira))} acao={async () => {
         setErro('');
         try { await chamar('corrigirVenda', { orderNsu: p.orderNsu, metodo: formas ? formas[0].metodo : metodo, bandeira: ehCartao(metodo) || metodo === 'Link InfinitePay' || metodo === 'Link Rede' ? bandeira : '', parcelas: parcela ? parcelas : 1, valor: valorNum, formas: formas ? formas.map((l) => ({ ...l, valor: numBR(l.valor) })) : undefined, dataVenda, obs, motivo }); aoSalvar(); } catch (e) { setErro(e.message); }
       }}>Salvar correção</BotaoAcao>
@@ -400,10 +426,11 @@ function CorrigirVenda({ p, aoSalvar }) {
   );
 }
 
-function ExcluirVenda({ p, aoExcluir }) {
+function ExcluirVenda({ p, aoExcluir, aoSujar }) {
   const { chamar } = useBancada();
   const [motivo, setMotivo] = useState('');
   const [erro, setErro] = useState('');
+  useEffect(() => { aoSujar?.(!!motivo.trim()); }, [motivo]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="b-form">
       <Aviso tom="aviso" titulo="Só para venda lançada por engano">O dinheiro não entrou. Se entrou e foi devolvido, use Estorno.</Aviso>
@@ -415,10 +442,9 @@ function ExcluirVenda({ p, aoExcluir }) {
           <li>Aula avulsa já marcada volta a ficar “A pagar”; serviço pago na agenda volta a “paga no dia”.</li>
         </ul>
       </details>
-      <label className="b-campo"><span className="rotulo">Motivo</span>
-        <input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Ex.: lancei a aula antes do pagamento" /></label>
+      <CampoMotivo rotulo="Motivo" valor={motivo} aoMudar={setMotivo} placeholder="Ex.: lancei a aula antes do pagamento" />
       <Erro>{erro}</Erro>
-      <BotaoAcao className="botao botao--cheio botao--perigo-cheio" disabled={motivo.trim().length < 3} confirmar={`Excluir a venda de ${p.nome} (${real(p.valor)})?`} acao={async () => {
+      <BotaoAcao className="botao botao--cheio botao--perigo-cheio" disabled={motivo.trim().length < MIN_MOTIVO} confirmar={`Excluir a venda de ${p.nome} (${real(p.valor)})?`} acao={async () => {
         setErro('');
         try { await chamar('excluirVenda', { orderNsu: p.orderNsu, motivo }); aoExcluir(); } catch (e) { setErro(e.message); }
       }}>Excluir venda</BotaoAcao>
@@ -428,10 +454,11 @@ function ExcluirVenda({ p, aoExcluir }) {
 
 const SITUACAO = { excluido: 'excluída', estornado: 'estornada', pendente: 'aguardando pagamento', expirado: 'expirada', descartado: 'descartada' };
 
-function Estorno({ p, aoEstornar }) {
+function Estorno({ p, aoEstornar, aoSujar }) {
   const { chamar } = useBancada();
   const [motivo, setMotivo] = useState('');
   const [erro, setErro] = useState('');
+  useEffect(() => { aoSujar?.(!!motivo.trim()); }, [motivo]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="b-form">
       <Aviso tom="info" titulo="Dinheiro devolvido">
@@ -439,12 +466,16 @@ function Estorno({ p, aoEstornar }) {
           ? 'Faça o estorno no app da InfinitePay (Vendas → esta venda → Estornar). Depois registre aqui: o plano é desativado.'
           : 'Use quando o dinheiro entrou e foi devolvido. Registre aqui: o plano é desativado.'}
       </Aviso>
-      <label className="b-campo"><span className="rotulo">Motivo (obrigatório)</span><input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: mudou de cidade" /></label>
+      <CampoMotivo rotulo="Motivo (obrigatório)" valor={motivo} aoMudar={setMotivo} placeholder="Ex.: mudou de cidade" />
       <p className="vn-nota">Fica registrado quem estornou, quando e o motivo.</p>
       <Erro>{erro}</Erro>
       <BotaoAcao className="botao botao--cheio botao--perigo-cheio" acao={async () => {
+        setErro('');
         try {
-          if (motivo.trim().length < 3) throw new Error('Diga o motivo do estorno.'); await chamar('estornar', { orderNsu: p.orderNsu, motivo }); aoEstornar(); } catch (e) { setErro(e.message); }
+          if (motivo.trim().length < MIN_MOTIVO) throw new Error(`Diga o motivo do estorno (mín. ${MIN_MOTIVO} letras).`);
+          await chamar('estornar', { orderNsu: p.orderNsu, motivo });
+          aoEstornar();
+        } catch (e) { setErro(e.message); }
       }}>Confirmar estorno</BotaoAcao>
     </div>
   );

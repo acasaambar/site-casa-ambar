@@ -101,5 +101,13 @@ ok(!r.ok && /fechada/.test(r.erro), 'comanda aberta: recusado', r.erro);
 r = chamar('b_corrigirFormasComanda', { token: 'x'.repeat(40), id: cm.id, pagamentos: [{ metodo: 'Pix', valor: totalC }], motivo: 'teste' });
 ok(!r.ok, 'sem login: recusado');
 
+// revisão de dez/2026: escolher Crédito 3x e voltar para Pix gravava "Pix 3x"
+console.log('— parcelas só no crédito e no link');
+const ultimaVenda = () => { ctx.novaExecucao(); return ctx.lerAba('Pagamentos').filter((p) => p.cpf && ctx.normCpf(p.cpf) === '52998224725').pop(); };
+r = chamar('b_vender', { token: rec, cpf: '52998224725', planoId: 'pilates-avulsa', metodo: 'Pix', parcelas: 3, bandeira: 'Visa' });
+ok(r.ok && Number(ultimaVenda().parcelas) === 1, 'Pix com parcelas 3 vindas da tela: grava 1x', r.erro || ultimaVenda());
+r = chamar('b_vender', { token: rec, cpf: '52998224725', planoId: 'pilates-avulsa', metodo: 'Cartão de crédito', parcelas: 3, bandeira: 'Visa' });
+ok(r.ok && Number(ultimaVenda().parcelas) === 3, 'crédito 3x continua 3x', r.erro || ultimaVenda());
+
 console.log(falhas ? '\n' + falhas + ' FALHA(S)' : '\nTUDO CERTO');
 process.exit(falhas ? 1 : 0);

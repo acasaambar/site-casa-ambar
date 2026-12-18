@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import './css/agenda-celular.css';
-import { useDados, Erro, Esqueleto, Vazio, hora, hojeIso, somarDias, segundaDe, diaSemana, primeiro as primeiroNome, plural, MESES_LONGOS } from './ui.jsx';
+import { useDados, useAtualizarSozinho, Erro, Esqueleto, Vazio, hora, hojeIso, somarDias, segundaDe, diaSemana, primeiro as primeiroNome, plural, MESES_LONGOS, DIAS_LONGOS } from './ui.jsx';
 import { COR_CATEGORIA, iniciais, primeiroDoMes, mesMais, tituloMes, obsDaEquipe } from './agendaUtil.js';
 
 // ============================================================
@@ -113,10 +113,18 @@ export function DiaLista({ dia, colunas, pessoa, lista, aulas, folgas, ehHoje, m
           return (
             <li key={x.k} className="am-linha">
               {f.diaTodo ? <div className="am-hora"><strong>Dia</strong><small>todo</small></div> : hh}
-              <button type="button" className="am-card am-card--folga" disabled={!podeAgendar} onClick={() => aoFolga(f)}>
-                <strong>Bloqueado{!unica && f.profissional ? ` · ${primeiro(f.profissional)}` : ''}</strong>
-                <span className="am-card__serv">{f.motivo || 'Horário bloqueado'}</span>
-              </button>
+              {/* a profissional só vê o bloqueio (não é botão); a recepção toca e abre */}
+              {podeAgendar ? (
+                <button type="button" className="am-card am-card--folga" onClick={() => aoFolga(f)}>
+                  <strong>Bloqueado{!unica && f.profissional ? ` · ${primeiro(f.profissional)}` : ''}</strong>
+                  <span className="am-card__serv">{f.motivo || 'Horário bloqueado'}</span>
+                </button>
+              ) : (
+                <div className="am-card am-card--folga am-card--so">
+                  <strong>Bloqueado{!unica && f.profissional ? ` · ${primeiro(f.profissional)}` : ''}</strong>
+                  <span className="am-card__serv">{f.motivo || 'Horário bloqueado'}</span>
+                </div>
+              )}
             </li>
           );
         }
@@ -139,7 +147,7 @@ export function DiaLista({ dia, colunas, pessoa, lista, aulas, folgas, ehHoje, m
             {hh}
             <button type="button" className={`am-card s-bloco--${cor(a)} am-card--${a.status}${pedeRemarcar(a) ? ' am-card--remarcar' : ''}`} onClick={() => aoAtendimento(a)}>
               <span className="am-card__nome">
-                {a.alertas?.length > 0 && <i className="am-alerta" aria-label="Atenção: ver alertas">!</i>}
+                {a.alertas?.length > 0 && <><i className="am-alerta" aria-hidden="true">!</i><span className="am-so-leitor">Atenção: tem alertas. </span></>}
                 <strong>{a.nome}</strong>
                 {est && <i className={`am-estado am-estado--${a.status}`} aria-hidden="true">{est[0]}</i>}
                 {est && <span className="am-so-leitor">{est[1]}</span>}
@@ -168,7 +176,8 @@ const CABECA = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
 export function MesCelular({ dia, pessoa, balcao, aoAbrirDia, aoEscolherPessoa }) {
   const primeiro1 = primeiroDoMes(dia);
   const de = segundaDe(primeiro1);
-  const { dados, erro, atual } = useDados('agendaMes', { de, dias: 42 });
+  const { dados, erro, atual, recarregar } = useDados('agendaMes', { de, dias: 42 });
+  useAtualizarSozinho(recarregar); // como a agenda do dia: busca de novo ao voltar à aba e a cada 3 min
   const pronto = !!dados && atual;
   const hoje = hojeIso();
   const mes = dia.slice(0, 7);
@@ -212,17 +221,18 @@ export function MesCelular({ dia, pessoa, balcao, aoAbrirDia, aoEscolherPessoa }
       {!pronto && !erro && <Esqueleto linhas={6} altura={56} />}
       {pronto && (
         <>
-          <div className="am-mes" role="grid" aria-label={tituloMes(primeiro1)}>
-            <div className="am-mes__cab" role="row">{CABECA.map((d) => <span key={d} role="columnheader">{d}</span>)}</div>
+          {/* calendário: botões simples (o nome do dia da semana vai no rótulo de cada um) */}
+          <div className="am-mes" role="group" aria-label={tituloMes(primeiro1)}>
+            <div className="am-mes__cab" aria-hidden="true">{CABECA.map((d) => <span key={d}>{d}</span>)}</div>
             {Array.from({ length: semanas }, (_, s) => (
-              <div key={s} className="am-mes__semana" role="row">
+              <div key={s} className="am-mes__semana">
                 {dias.slice(s * 7, s * 7 + 7).map((d) => {
                   const x = porDia[d];
                   const n = x?.itens.length || 0;
                   const fora = !d.startsWith(mes);
                   return (
-                    <button key={d} type="button" role="gridcell" className={`am-dia${fora ? ' am-dia--fora' : ''}${d === hoje ? ' am-dia--hoje' : ''}${d === dia ? ' am-dia--sel' : ''}${x?.fechado ? ' am-dia--fechado' : ''}`}
-                      onClick={() => aoAbrirDia(d)} aria-label={`${Number(d.slice(8))} de ${MESES_LONGOS[Number(d.slice(5, 7)) - 1]}${n ? `, ${plural(n, 'compromisso', 'compromissos')}` : ', nada marcado'}${x?.fechado ? ', dia bloqueado' : ''}`}>
+                    <button key={d} type="button" aria-current={d === hoje ? 'date' : undefined} aria-pressed={d === dia} className={`am-dia${fora ? ' am-dia--fora' : ''}${d === hoje ? ' am-dia--hoje' : ''}${d === dia ? ' am-dia--sel' : ''}${x?.fechado ? ' am-dia--fechado' : ''}`}
+                      onClick={() => aoAbrirDia(d)} aria-label={`${DIAS_LONGOS[diaSemana(d)]}, ${Number(d.slice(8))} de ${MESES_LONGOS[Number(d.slice(5, 7)) - 1]}${n ? `, ${plural(n, 'compromisso', 'compromissos')}` : ', nada marcado'}${x?.fechado ? ', dia bloqueado' : ''}`}>
                       <span className="am-dia__n" aria-hidden="true">{Number(d.slice(8))}</span>
                       {x?.itens.slice(0, 2).map((i) => <span key={i.k} className={`am-chip ${i.classe}`} aria-hidden="true">{hora(i.hora)}</span>)}
                       {n > 2 && <span className="am-mais" aria-hidden="true">+{n - 2}</span>}

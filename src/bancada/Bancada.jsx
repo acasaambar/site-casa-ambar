@@ -31,6 +31,11 @@ import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/500.css';
 import '@fontsource/ibm-plex-sans/600.css';
 import '@fontsource/ibm-plex-sans/700.css';
+// revisão de dez/2026: por último, para valer por cima das camadas antigas
+import './css/rev-clientes.css';
+import './css/rev-gestao.css';
+import './css/rev-agenda.css';
+import './css/revisao-dez.css';
 
 const PAPEL = { admin: 'Administração', recepcao: 'Recepção', professora: 'Profissional' };
 

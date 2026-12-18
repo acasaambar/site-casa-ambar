@@ -33,7 +33,9 @@ export default function Relatorios() {
   const [preset, setPreset] = useState('mes');
   const [[de, ate], setPeriodo] = useState(periodoPreset('mes'));
   const [aba, setAba] = useState(local.state?.aba || 'financeiro');
-  const { dados: r, erro, carregando, atual } = useDados('relatorio', { de, ate });
+  // período livre com "De" depois de "Até": não pergunta ao servidor e avisa
+  const invertido = de > ate;
+  const { dados: r, erro, carregando, atual } = useDados('relatorio', { de, ate }, !invertido);
 
   const escolher = (id) => {
     setPreset(id);
@@ -56,23 +58,26 @@ export default function Relatorios() {
           <span className="gs-periodo__faixa"><Ic nome="calendario" tam={16} />{dataBR(de)} a {dataBR(ate)}</span>
           {preset === 'livre' && (
             <div className="gs-periodo__datas">
-              <label className="b-campo"><span className="rotulo">De</span><input type="date" value={de} onChange={(e) => e.target.value && setPeriodo([e.target.value, ate])} /></label>
-              <label className="b-campo"><span className="rotulo">Até</span><input type="date" value={ate} onChange={(e) => e.target.value && setPeriodo([de, e.target.value])} /></label>
+              <label className="b-campo"><span className="rotulo">De</span><input type="date" value={de} max={ate} aria-invalid={invertido || undefined} aria-describedby={invertido ? 'rel-periodo-erro' : undefined} onChange={(e) => e.target.value && setPeriodo([e.target.value, ate])} /></label>
+              <label className="b-campo"><span className="rotulo">Até</span><input type="date" value={ate} min={de} aria-invalid={invertido || undefined} aria-describedby={invertido ? 'rel-periodo-erro' : undefined} onChange={(e) => e.target.value && setPeriodo([de, e.target.value])} /></label>
             </div>
           )}
+          {invertido && <p className="erro gs-periodo__erro" id="rel-periodo-erro" role="alert">A data “De” está depois de “Até”. Troque uma das duas.</p>}
         </div>
       </div>
       <Abas atual={aba} aoMudar={setAba} itens={[['financeiro', 'Financeiro'], ['aulas', 'Aulas e horários'], ['servicos', 'Serviços'], ['alunos', 'Clientes e marketing'], ['vales', 'Vales e cupons']]} />
-      <Erro>{erro}</Erro>
-      {carregando && !atual && <Esqueleto linhas={6} altura={28} />}
-      {r && atual && (
+      {!invertido && <Erro>{erro}</Erro>}
+      {carregando && !atual && !invertido && <Esqueleto linhas={6} altura={28} />}
+      {r && atual && !invertido && (
         <>
           {aba === 'financeiro' && <Financeiro f={r.financeiro} de={de} ate={ate} />}
           {aba === 'aulas' && <Aulas a={r.aulas} />}
           {aba === 'alunos' && <Alunos a={r.alunos} />}
           {aba === 'vales' && <ValesCupons v={r.vales} f={r.financeiro} />}
-          {aba === 'servicos' && r.servicos && <ServicosRel s={r.servicos} />}
-          <p className="gs-atualizado"><Ic nome="relogio" tam={15} />Atualizado em {r.geradoEm.slice(0, 16).split(' ').map((x, i) => (i ? x : x.split('-').reverse().join('/'))).join(' às ')}</p>
+          {aba === 'servicos' && (r.servicos ? <ServicosRel s={r.servicos} /> : (
+            <Vazio titulo="Sem dados de serviços neste período" forma="presenca">Atendimentos de estética e fisioterapia marcados como atendidos aparecem aqui. Escolha outro período.</Vazio>
+          ))}
+          <p className="gs-atualizado"><Ic nome="relogio" tam={15} />Atualizado em {dataBR(String(r.geradoEm).slice(0, 10))} às {String(r.geradoEm).slice(11, 16)}</p>
         </>
       )}
     </>
@@ -100,7 +105,7 @@ function Financeiro({ f, de, ate }) {
           detalhe={f.variacao == null ? 'sem período anterior para comparar' : `vs período anterior (${kpiReal(f.receitaAnterior)})`} />
         <KpiG icone="recibo" rotulo="Vendas" valor={f.vendas} detalhe={`ticket médio ${real(f.ticketMedio)}`} />
         <KpiG icone="link" rotulo="Conversão no site" valor={pct(f.conversaoSite)} detalhe={`${plural(f.linksSite, 'pagamento iniciado', 'pagamentos iniciados')} · ${plural(f.abandonados, 'não concluído', 'não concluídos')}`} />
-        <KpiG icone="cupom" rotulo="Descontos com cupom" valor={kpiReal(f.descontosCupom)} detalhe={f.estornos ? `${f.estornos} estornos (${real(f.valorEstornado)})` : 'nenhum estorno'} />
+        <KpiG icone="cupom" rotulo="Descontos com cupom" valor={kpiReal(f.descontosCupom)} detalhe={f.estornos ? `${plural(f.estornos, 'estorno', 'estornos')} (${real(f.valorEstornado)})` : 'nenhum estorno'} />
         {f.permutas?.total > 0 && <KpiG icone="presente" rotulo="Permutas" valor={kpiReal(f.permutas.total)} detalhe={`${plural(f.permutas.qtd, 'comanda', 'comandas')} · fora do faturamento`} />}
       </section>
       {f.permutas?.total > 0 && (
@@ -112,7 +117,7 @@ function Financeiro({ f, de, ate }) {
       )}
       <Grafico titulo={f.seriePorMes ? 'Faturamento por mês' : 'Faturamento por dia'} ajuda="Passe o mouse (ou toque) numa coluna para ver o valor e o número de vendas. A coluna terracota é o melhor momento do período."
         csv={() => baixarCSV(`faturamento-${de}-a-${ate}`, [['chave', 'Data'], [(s) => String(s.valor).replace('.', ','), 'Valor (R$)'], ['qtd', 'Vendas']], f.serie)}>
-        <Colunas serie={f.serie} rotuloX={rotuloSerie(f.seriePorMes)} formato={real} legenda="Faturamento" dicaExtra={(d) => ` · ${d.qtd} venda${d.qtd === 1 ? '' : 's'}`} />
+        <Colunas serie={f.serie} rotuloX={rotuloSerie(f.seriePorMes)} formato={real} legenda="Faturamento" rotulo={f.seriePorMes ? 'Faturamento por mês' : 'Faturamento por dia'} dicaExtra={(d) => ` · ${d.qtd} venda${d.qtd === 1 ? '' : 's'}`} />
       </Grafico>
       <div className="gs-duas">
         <Grafico titulo="Por modalidade" csv={csvItens('faturamento-modalidade', f.porModalidade)}>

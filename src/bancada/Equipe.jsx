@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useBancada } from './sessao.jsx';
-import { useDados, Esqueleto, Erro, Cabecalho, Modal, BotaoAcao, Tag, Aviso, Vazio, plural } from './ui.jsx';
+import { useDados, Esqueleto, Erro, Cabecalho, Modal, BotaoAcao, Tag, Aviso, Vazio, plural, dataBR, useMudou } from './ui.jsx';
 import { Avatar, BlocoForm, Interruptor, Barra } from './CatalogoPecas.jsx';
 import './css/catalogo.css';
 
@@ -27,9 +27,9 @@ export default function Equipe() {
       {dados && dados.length > 0 && <Barra resumo={`${plural(dados.length, 'pessoa', 'pessoas')} · ${plural(ativos, 'com acesso', 'com acesso')}`} />}
       {dados && dados.length === 0 && <Vazio titulo="Ninguém na equipe ainda" acao={<button type="button" className="botao botao--cheio botao--p" onClick={() => setEditar({ papel: 'recepcao', ativo: true })}>Novo acesso</button>} />}
       {dados && dados.length > 0 && (
-        <div className="b-itens cg-equipe">
+        <ul className="b-itens cg-equipe">
           {dados.map((m) => (
-            <div key={m.email} className={`b-item cg-pessoa${m.ativo ? '' : ' cg-inativo'}`}>
+            <li key={m.email} className={`b-item cg-pessoa${m.ativo ? '' : ' cg-inativo'}`}>
               <Avatar nome={m.nome} />
               <div className="b-item__corpo">
                 <span className="b-item__titulo">{m.nome}</span>
@@ -40,11 +40,11 @@ export default function Equipe() {
                 {!m.ativo && <Tag tom="apagado">sem acesso</Tag>}
                 {!m.temSenha && m.ativo && <Tag tom="aviso">convite pendente</Tag>}
               </div>
-              <span className="b-suave cg-ultimo">{m.ultimoAcesso ? 'Último acesso ' + m.ultimoAcesso.slice(0, 10).split('-').reverse().join('/') : 'Nunca entrou'}</span>
-              <button type="button" className="botao botao--fantasma botao--p" aria-label={`Editar ${m.nome}`} onClick={() => setEditar(m)}>Editar</button>
-            </div>
+              <span className="b-suave cg-ultimo">{m.ultimoAcesso ? 'Último acesso ' + dataBR(m.ultimoAcesso.slice(0, 10)) : 'Nunca entrou'}</span>
+              <button type="button" className="botao botao--fantasma botao--p" onClick={() => setEditar(m)}>Editar<span className="b-so-leitor"> {m.nome}</span></button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
       {editar && <EditarMembro m={editar} aoFechar={() => setEditar(null)} aoSalvar={(r) => { setDados(r.equipe); setEditar(null); setAviso(r.conviteEnviado ? 'Convite enviado por e-mail.' : 'Acesso atualizado.'); }} />}
     </>
@@ -56,12 +56,16 @@ function EditarMembro({ m, aoFechar, aoSalvar }) {
   const novo = !m.email;
   const [f, setF] = useState({ email: m.email || '', nome: m.nome || '', papel: m.papel, professorNome: m.professorNome || '', ativo: m.ativo !== false });
   const [erro, setErro] = useState('');
+  const grupoPapel = useId(); // os três tipos de acesso são um grupo só de opções (setas do teclado)
+  const sujo = useMudou(f);
+  // tirar o acesso de quem tinha: confirma antes (a pessoa sai da bancada)
+  const tirandoAcesso = !novo && m.ativo !== false && !f.ativo;
   const salvar = async (reenviarConvite) => {
     setErro('');
     try { aoSalvar(await chamar('salvarMembro', { membro: { ...f, reenviarConvite } })); } catch (e) { setErro(e.message); }
   };
   return (
-    <Modal rotulo="Equipe" titulo={novo ? 'Novo acesso' : m.nome} aoFechar={aoFechar}>
+    <Modal rotulo="Equipe" titulo={novo ? 'Novo acesso' : m.nome} aoFechar={aoFechar} sujo={sujo}>
       <div className="b-form">
         <BlocoForm titulo="Pessoa">
           <label className="b-campo"><span className="rotulo">Nome</span><input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></label>
@@ -71,7 +75,7 @@ function EditarMembro({ m, aoFechar, aoSalvar }) {
           <legend className="cg-bloco__titulo">Tipo de acesso</legend>
           {Object.entries(PAPEIS).map(([id, [t, d]]) => (
             <label key={id} className={f.papel === id ? 'ativo' : ''}>
-              <input type="radio" checked={f.papel === id} onChange={() => setF({ ...f, papel: id })} />
+              <input type="radio" name={grupoPapel} value={id} checked={f.papel === id} onChange={() => setF({ ...f, papel: id })} />
               <span><strong>{t}</strong><small>{d}</small></span>
             </label>
           ))}
@@ -83,7 +87,10 @@ function EditarMembro({ m, aoFechar, aoSalvar }) {
         )}
         {!novo && <Interruptor checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })}>Pode acessar a bancada</Interruptor>}
         <Erro>{erro}</Erro>
-        <BotaoAcao className="botao botao--cheio" acao={() => salvar(false)}>{novo ? 'Criar e enviar convite' : 'Salvar'}</BotaoAcao>
+        <BotaoAcao className="botao botao--cheio" acao={() => salvar(false)}
+          confirmar={tirandoAcesso ? `Tirar o acesso de ${m.nome || m.email}? A pessoa deixa de entrar na bancada.` : undefined}>
+          {novo ? 'Criar e enviar convite' : tirandoAcesso ? 'Salvar e tirar o acesso' : 'Salvar'}
+        </BotaoAcao>
         {!novo && !m.temSenha && <BotaoAcao className="botao botao--linha botao--p" acao={() => salvar(true)}>Reenviar convite</BotaoAcao>}
       </div>
     </Modal>

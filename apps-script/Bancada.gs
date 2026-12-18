@@ -1235,7 +1235,8 @@ function registrarVenda(aluno, plano, o, membro) {
   if (metodo === 'Cortesia') { desconto = plano.preco; valor = 0; }
   if (metodo === 'Permuta' && !(valor > 0.009)) throw new Error('Permuta precisa de um valor maior que zero (é o valor da aula que a Casa assume).');
   // pago de mais de um jeito (ex.: metade no débito, metade no dinheiro): uma venda só, com as partes
-  var divisao = null, parcelasVenda = Number(o.parcelas) || 1;
+  // parcelas só valem no cartão de crédito e no link (a tela mandava "3x" junto quando a forma voltava para Pix)
+  var divisao = null, parcelasVenda = metodo === 'Cartão de crédito' || ehLink(metodo) ? Math.min(12, Math.max(1, Math.round(Number(o.parcelas) || 1))) : 1;
   if (Array.isArray(o.formas) && o.formas.length > 1) {
     if (comVale) throw new Error('Com vale-presente, o resto vai em uma forma só.');
     if (metodo === 'Cortesia') throw new Error('Cortesia não se divide em formas de pagamento.');

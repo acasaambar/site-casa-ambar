@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { COMO_CONHECEU, UFS, buscarCep, mascaraCep } from '../lib/clientes.js';
 import './css/clientes.css';
 
@@ -18,18 +18,27 @@ export function Avatar({ nome, tamanho = 'm', className = '' }) {
 export function CamposEndereco({ valor, aoMudar }) {
   const [buscando, setBuscando] = useState(false);
   const [aviso, setAviso] = useState('');
-  const mudar = (k, v) => aoMudar({ ...valor, [k]: v });
+  // o endereço mais novo: a resposta do CEP chega depois e não pode apagar o que foi digitado enquanto isso
+  const atual = useRef(valor);
+  useLayoutEffect(() => { atual.current = valor; }, [valor]);
+  const mudar = (k, v) => aoMudar({ ...atual.current, [k]: v });
   async function cep(v) {
-    const novo = { ...valor, cep: mascaraCep(v) };
+    const novo = { ...atual.current, cep: mascaraCep(v) };
     aoMudar(novo);
     setAviso('');
-    if (novo.cep.length !== 9) return;
+    if (novo.cep.length !== 9) { setBuscando(false); return; }
     setBuscando(true);
     const r = await buscarCep(novo.cep);
+    // o CEP mudou durante a busca: esta resposta é de um CEP antigo
+    if (atual.current.cep !== novo.cep) return;
     setBuscando(false);
     if (r?.erro === 'cep') setAviso('CEP não encontrado. Confira os números ou preencha o endereço à mão.');
     else if (r?.erro) setAviso('Não deu para buscar o CEP agora. Preencha o endereço à mão.');
-    else if (r) aoMudar({ ...novo, ...Object.fromEntries(Object.entries(r).filter(([, x]) => x)) });
+    else if (r) {
+      // preenche só o que não foi mexido durante a busca
+      const agora = atual.current;
+      aoMudar({ ...agora, ...Object.fromEntries(Object.entries(r).filter(([k, x]) => x && agora[k] === novo[k])) });
+    }
   }
   return (
     <fieldset className="cc-endereco">
@@ -37,7 +46,7 @@ export function CamposEndereco({ valor, aoMudar }) {
       <div className="cc-grade">
         <label className="b-campo cc-cep"><span className="rotulo">CEP</span>
           <input inputMode="numeric" autoComplete="postal-code" value={valor.cep} onChange={(e) => cep(e.target.value)} placeholder="60150-160" />
-          {buscando && <small className="cc-dica">Buscando…</small>}
+          <small className="cc-dica" aria-live="polite">{buscando ? 'Buscando o endereço…' : ''}</small>
         </label>
         <label className="b-campo cc-rua"><span className="rotulo">Rua / avenida</span>
           <input autoComplete="address-line1" value={valor.endereco} onChange={(e) => mudar('endereco', e.target.value)} /></label>

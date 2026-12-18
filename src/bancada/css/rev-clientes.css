@@ -1,0 +1,19 @@
+/* Revisão de dez/2026 · telas de clientes (acréscimos pontuais desta revisão) */
+
+/* erro colado ao campo (CPF inválido, valor inválido): texto curto logo abaixo, sem caixa */
+.rc-erro-campo { display: block; margin: 2px 0 0; font-size: 13px; font-weight: 500; line-height: 1.35; color: #6E2A10; }
+.rc-erro-campo::before { content: '! '; font-weight: 700; }
+/* dica de campo (motivo mínimo, WhatsApp com DDD) */
+.rc-dica { display: block; font-size: 13px; line-height: 1.35; color: var(--b-suave); }
+.rc-dica--ok { color: var(--b-oliva, #6F784D); }
+/* aviso curto depois de escolher fotos (quantas ficaram de fora) */
+.rc-aviso { margin: 6px 0 0; font-size: 13px; }
+
+/* WhatsApp sem número: o botão e a dica entram direto na grade/coluna de quem os contém */
+.rc-whats { display: contents; }
+.rc-envio__linha > .rc-dica { grid-column: 1; margin-top: -4px; }
+.rc-envio__linha .botao:disabled { opacity: 0.5; cursor: not-allowed; }
+.vl-canal .botao:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* importar: a área de colar ocupa a caixa e o botão "Usar o texto colado" fica abaixo */
+.cl-origem__item > .b-campo { width: 100%; margin: 0; }

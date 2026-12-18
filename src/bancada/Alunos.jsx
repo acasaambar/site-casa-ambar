@@ -1,11 +1,11 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import './css/clientes.css';
 import { BotaoRecibo } from './Recibo.jsx';
 import { AssinaturaPeloLink } from './AssinaturaLink.jsx';
 import { useBancada, pode } from './sessao.jsx';
 import { lembrar, guardarNaMemoria } from './memoria.js';
-import { Segmento, useDados, Alertas, CampoBandeira, faltaBandeira, LinhasDePagamento, LINHA_PAGAMENTO, resumoLinhas, Erro, Cabecalho, Tag, Modal, BotaoAcao, Vazio, Abas, BuscaAluno, STATUS_RESERVA, Aviso, Ajuda, Secao, Esqueleto, Kpi, MenuMais, MESES, cpfFmt, telFmt, dataBR, dataCurta, hora, real,
+import { Segmento, useDados, Alertas, CampoBandeira, faltaBandeira, pedeBandeira, useMudou, LinhasDePagamento, LINHA_PAGAMENTO, resumoLinhas, Erro, Cabecalho, Tag, Modal, BotaoAcao, Vazio, Abas, BuscaAluno, STATUS_RESERVA, Aviso, Ajuda, Secao, Esqueleto, Kpi, MenuMais, MESES, cpfFmt, telFmt, dataBR, dataCurta, hora, real,
   linkWhats, primeiro, baixarCSV, hojeIso, somarDias, plural, numBR, useEsquecerPedidoDaRota, lembrarResultado, incluirNaListaDeClientes } from './ui.jsx';
 import { ComandaModal } from './Comandas.jsx';
 import { ProntuarioConteudo } from './Prontuario.jsx';
@@ -13,6 +13,7 @@ import { AnamneseConteudo } from './Anamnese.jsx';
 import { FichaConteudo } from './Agenda.jsx';
 import { useItensVenda, OpcoesItens, NovoAtendimento } from './Servicos.jsx';
 import { mascaraCPF, mascaraTelefone, soDigitos, cpfValido } from '../lib/util.js';
+import { rolagemSuave } from '../lib/movimento.js';
 import { IconeWhatsapp } from '../components/Marca.jsx';
 import { CamposEndereco, CampoComoConheceu, Avatar } from './CamposCliente.jsx';
 import { ENDERECO_VAZIO } from '../lib/clientes.js';
@@ -212,10 +213,11 @@ function Importar({ aoFechar, aoImportar }) {
   const [previa, setPrevia] = useState(null);
   const [erro, setErro] = useState('');
   const [feito, setFeito] = useState(null);
+  const [colado, setColado] = useState('');
   const arquivo = useRef(null);
   const resultado = useRef(null);
   // a conferência aparece abaixo das colunas: leva a tela até ela para ninguém importar sem ver
-  useEffect(() => { if (previa) resultado.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, [previa]);
+  useEffect(() => { if (previa) resultado.current?.scrollIntoView({ behavior: rolagemSuave(), block: 'center' }); }, [previa]);
   function carregar(texto) {
     const t = lerTabela(texto);
     if (t.length < 2) { setErro('Não encontrei linhas. Confira se a primeira linha tem os títulos das colunas.'); return; }
@@ -228,16 +230,23 @@ function Importar({ aoFechar, aoImportar }) {
   const linhas = () => tabela.slice(1).map((l) => Object.fromEntries(CAMPOS_IMPORT.map(([k]) => [k, mapa[k] != null ? l[mapa[k]] || '' : ''])));
   async function enviar(simular) {
     setErro('');
+    const todas = linhas();
+    const soma = { novos: 0, atualizados: 0, repetidos: 0, totalIgnorados: 0, semCpf: 0, ignorados: [] };
+    let feitas = 0; // linhas já enviadas (em lotes de 500)
     try {
-      const todas = linhas();
-      const soma = { novos: 0, atualizados: 0, repetidos: 0, totalIgnorados: 0, semCpf: 0, ignorados: [] };
       for (let i = 0; i < todas.length; i += 500) {
         const r = await chamar('importarClientes', { linhas: todas.slice(i, i + 500), simular });
         ['novos', 'atualizados', 'repetidos', 'totalIgnorados', 'semCpf'].forEach((k) => { soma[k] += r[k]; });
         soma.ignorados.push(...r.ignorados.map((x) => ({ ...x, linha: x.linha + i })));
+        feitas = Math.min(i + 500, todas.length);
       }
       if (simular) setPrevia(soma); else setFeito(soma);
-    } catch (e) { setErro(e.message); }
+    } catch (e) {
+      // lote que falhou no meio: diz o que já entrou (importar de novo não duplica quem já entrou)
+      if (!simular && feitas > 0) {
+        setErro(`${e.message} Antes do erro, ${feitas} de ${todas.length} linhas já tinham entrado: ${plural(soma.novos, 'cadastro novo', 'cadastros novos')} e ${plural(soma.atualizados, 'completado', 'completados')}. Importar de novo não duplica quem já entrou.`);
+      } else setErro(e.message);
+    }
   }
   const etapa = feito ? 4 : previa ? 3 : tabela ? 2 : 1;
   const usados = CAMPOS_IMPORT.filter(([k]) => mapa[k] != null);
@@ -250,7 +259,7 @@ function Importar({ aoFechar, aoImportar }) {
       </select></label>
   );
   return (
-    <Modal titulo="Importar clientes" rotulo="Planilha do Avec ou de outro sistema" aoFechar={aoFechar} largo>
+    <Modal titulo="Importar clientes" rotulo="Planilha do Avec ou de outro sistema" aoFechar={aoFechar} largo sujo={!!tabela && !feito}>
       <div className="b-form cl-import">
         <ol className="cl-passos" aria-label="Etapas">
           {['Arquivo', 'Colunas', 'Conferir'].map((t, i) => (
@@ -291,8 +300,16 @@ function Importar({ aoFechar, aoImportar }) {
                     <span className="b-suave">Exportado do Avec ou do Excel</span>
                     <button type="button" className="botao botao--linha botao--p" onClick={() => arquivo.current?.click()}>Escolher arquivo</button>
                   </div>
-                  <label className="b-campo cl-origem__item"><span className="rotulo">Ou cole aqui (com a linha de títulos)</span>
-                    <textarea rows={4} onPaste={(e) => { e.preventDefault(); carregar(e.clipboardData.getData('text')); }} placeholder="Nome	Celular	E-mail	CPF	Nascimento" /></label>
+                  <div className="cl-origem__item">
+                    <label className="b-campo"><span className="rotulo">Ou cole aqui (com a linha de títulos)</span>
+                      <textarea rows={4} value={colado} onChange={(e) => setColado(e.target.value)} placeholder="Nome	Celular	E-mail	CPF	Nascimento"
+                        onPaste={(e) => {
+                          // tabela inteira colada (títulos + linhas): já carrega; o resto entra como texto normal
+                          const t = e.clipboardData.getData('text');
+                          if (lerTabela(t).length >= 2) { e.preventDefault(); setColado(t); carregar(t); }
+                        }} /></label>
+                    <button type="button" className="botao botao--linha botao--p" disabled={!colado.trim()} onClick={() => carregar(colado)}>Usar o texto colado</button>
+                  </div>
                 </div>
               </Secao>
             )}
@@ -345,13 +362,17 @@ function NovoAluno({ aoFechar, aoCriar }) {
   const { chamar } = useBancada();
   const [f, setF] = useState({ nome: '', cpf: '', whatsapp: '', email: '', nascimento: '', enviarConvite: true, comoConheceu: '', endereco: ENDERECO_VAZIO });
   const [erro, setErro] = useState('');
+  const [erroCpf, setErroCpf] = useState('');
+  const campoCpf = useRef(null);
+  const idErroCpf = useId();
+  const sujo = useMudou(f);
   const [duplicado, setDuplicado] = useState(''); // CPF do cadastro que já existe
   const [enviando, setEnviando] = useState(false);
   const campo = (k, m) => ({ value: f[k], onChange: (e) => setF((x) => ({ ...x, [k]: m ? m(e.target.value) : e.target.value })) });
   async function salvar(e) {
     e.preventDefault();
-    setErro('');
-    if (soDigitos(f.cpf) && !cpfValido(f.cpf)) return setErro('CPF inválido.');
+    setErro(''); setErroCpf('');
+    if (soDigitos(f.cpf) && !cpfValido(f.cpf)) { setErroCpf('CPF inválido. Confira os números ou deixe em branco.'); campoCpf.current?.focus(); return; }
     setEnviando(true);
     try {
       const r = await chamar('novoAluno', { ...f, cpf: soDigitos(f.cpf), whatsapp: soDigitos(f.whatsapp) });
@@ -364,14 +385,17 @@ function NovoAluno({ aoFechar, aoCriar }) {
     }
   }
   return (
-    <Modal rotulo="Cadastro rápido de cliente" titulo="Novo cliente" aoFechar={aoFechar} largo>
+    <Modal rotulo="Cadastro rápido de cliente" titulo="Novo cliente" aoFechar={aoFechar} largo sujo={sujo}>
       <form className="b-form cl-form" onSubmit={salvar} noValidate>
         <section className="cl-bloco">
           <h3 className="cl-bloco__titulo">Dados da pessoa</h3>
           <label className="b-campo"><span className="rotulo">Nome completo</span><input {...campo('nome')} autoComplete="off" /></label>
           <div className="b-linha2">
-            <label className="b-campo"><span className="rotulo">CPF (opcional)</span><input inputMode="numeric" {...campo('cpf', mascaraCPF)} /></label>
-            <label className="b-campo"><span className="rotulo">WhatsApp</span><input inputMode="numeric" {...campo('whatsapp', mascaraTelefone)} /></label>
+            <label className="b-campo"><span className="rotulo">CPF (opcional)</span>
+              <input ref={campoCpf} inputMode="numeric" autoComplete="off" {...campo('cpf', mascaraCPF)} onInput={() => erroCpf && setErroCpf('')}
+                aria-invalid={!!erroCpf || undefined} aria-describedby={erroCpf ? idErroCpf : undefined} />
+              {erroCpf && <span className="rc-erro-campo" id={idErroCpf} role="alert">{erroCpf}</span>}</label>
+            <label className="b-campo"><span className="rotulo">WhatsApp</span><input type="tel" inputMode="tel" autoComplete="off" {...campo('whatsapp', mascaraTelefone)} /></label>
           </div>
           <small className="cl-dica cl-dica--linha">Sem CPF não há acesso à área do aluno, mas ficam agenda, comandas e histórico.</small>
           <div className="b-linha2">
@@ -416,6 +440,7 @@ export function AlunoDetalhe() {
   const [agendarServ, setAgendarServ] = useState(false);
   const { dados: catalogoServ } = useDados('catalogoServicos', {});
   const [aviso, setAviso] = useState('');
+  const [senhaEnviada, setSenhaEnviada] = useState('');
 
   // enquanto a ficha completa chega, mostra o que já veio da lista (nome, contato, plano)
   const previa = local.state?.resumo?.cpf === cpf ? local.state.resumo : null;
@@ -443,13 +468,9 @@ export function AlunoDetalhe() {
   if (!a) return <><Erro>{erro}</Erro><Link to="/bancada/alunos" className="link-acao">Voltar para clientes</Link></>;
 
   async function linkSenha() {
-    setAviso('');
-    try {
-      const r = await chamar('enviarLinkSenha', { cpf });
-      setAviso(`Link para criar senha enviado para ${r.email}.`);
-    } catch (e) {
-      setAviso(e.message);
-    }
+    setSenhaEnviada('');
+    const r = await chamar('enviarLinkSenha', { cpf });
+    setSenhaEnviada(`Link para criar senha enviado para ${r.email}.`);
   }
   async function salvar(dados) {
     const r = await chamar('salvarAluno', { cpf, dados });
@@ -498,7 +519,7 @@ export function AlunoDetalhe() {
       </header>
       <Alertas lista={a.alertas} />
       <Erro>{erro}</Erro>
-      {aviso && <Aviso tom="info">{aviso}</Aviso>}
+      {aviso && <Aviso tom="ok">{aviso}</Aviso>}
 
       <div className="cl-abas">
         <Abas atual={aba} aoMudar={setAba} itens={[['resumo', 'Resumo'], ['historico', 'Histórico'], ['anamnese', 'Anamnese'], ['estetica', 'Estética'],
@@ -533,10 +554,13 @@ export function AlunoDetalhe() {
                   {a.semCpf ? (
                     <Aviso tom="info">Precisa de CPF para acessar o site.</Aviso>
                   ) : (
-                    <div className="cl-linha-acao">
-                      <Tag tom={a.temSenha ? 'ok' : 'aviso'}>{a.temSenha ? 'com senha' : 'sem senha'}</Tag>
-                      <button type="button" className="botao botao--linha botao--p" onClick={linkSenha}>{a.temSenha ? 'Enviar link de nova senha' : 'Enviar convite'}</button>
-                    </div>
+                    <>
+                      <div className="cl-linha-acao">
+                        <Tag tom={a.temSenha ? 'ok' : 'aviso'}>{a.temSenha ? 'com senha' : 'sem senha'}</Tag>
+                        <BotaoAcao acao={linkSenha}>{a.temSenha ? 'Enviar link de nova senha' : 'Enviar convite'}</BotaoAcao>
+                      </div>
+                      {senhaEnviada && <Aviso tom="ok">{senhaEnviada}</Aviso>}
+                    </>
                   )}
                 </Secao>
               </section>
@@ -774,7 +798,7 @@ function ConfirmarPagamentoSite({ p, lista, aoFechar, aoConfirmar }) {
           <button type="button" className="botao botao--linha" onClick={aoFechar}>Voltar</button>
           <BotaoAcao className="botao botao--cheio" acao={async () => {
             setErro('');
-            try { setFeito(await chamar('confirmarPagamentoSite', { orderNsu: p.orderNsu, metodo, parcelas, dataPagamento: dia })); } catch (e) { setErro(e.message); }
+            try { setFeito(await chamar('confirmarPagamentoSite', { orderNsu: p.orderNsu, metodo, parcelas: metodo === 'Cartão de crédito' ? parcelas : 1, dataPagamento: dia })); } catch (e) { setErro(e.message); }
           }}>Confirmar e liberar a aula</BotaoAcao>
         </div>
       </div>
@@ -946,15 +970,19 @@ function EditarAluno({ a, aoFechar, aoSalvar }) {
   const [f, setF] = useState({ nome: a.nome, whatsapp: telFmt(a.whatsapp), email: a.email, obs: a.obs, alertaFixo: a.alertaFixo || '', ativo: a.ativo, wellhubId: a.wellhubId, nascimento: a.nascimento || '',
     marketing: a.marketing !== false, cpf: '', comoConheceu: a.comoConheceu || '', endereco: { ...ENDERECO_VAZIO, ...(a.endereco || {}) } });
   const [erro, setErro] = useState('');
+  const [erroCpf, setErroCpf] = useState('');
+  const campoCpf = useRef(null);
+  const idErroCpf = useId();
+  const sujo = useMudou(f);
   const campo = (k, m) => ({ value: f[k], onChange: (e) => setF((x) => ({ ...x, [k]: m ? m(e.target.value) : e.target.value })) });
   return (
-    <Modal rotulo={a.nome} titulo="Editar dados" aoFechar={aoFechar} largo>
+    <Modal rotulo={a.nome} titulo="Editar dados" aoFechar={aoFechar} largo sujo={sujo}>
       <div className="b-form cl-form">
         <section className="cl-bloco">
           <h3 className="cl-bloco__titulo">Dados da pessoa</h3>
           <label className="b-campo"><span className="rotulo">Nome</span><input {...campo('nome')} /></label>
           <div className="b-linha2">
-            <label className="b-campo"><span className="rotulo">WhatsApp</span><input inputMode="numeric" {...campo('whatsapp', mascaraTelefone)} /></label>
+            <label className="b-campo"><span className="rotulo">WhatsApp</span><input type="tel" inputMode="tel" autoComplete="off" {...campo('whatsapp', mascaraTelefone)} /></label>
             <label className="b-campo"><span className="rotulo">ID Wellhub</span><input inputMode="numeric" {...campo('wellhubId')} /></label>
           </div>
           <div className="b-linha2">
@@ -963,7 +991,9 @@ function EditarAluno({ a, aoFechar, aoSalvar }) {
           </div>
           {a.semCpf && (
             <label className="b-campo"><span className="rotulo">CPF</span>
-              <input inputMode="numeric" {...campo('cpf', mascaraCPF)} />
+              <input ref={campoCpf} inputMode="numeric" autoComplete="off" {...campo('cpf', mascaraCPF)} onInput={() => erroCpf && setErroCpf('')}
+                aria-invalid={!!erroCpf || undefined} aria-describedby={erroCpf ? idErroCpf : undefined} />
+              {erroCpf && <span className="rc-erro-campo" id={idErroCpf} role="alert">{erroCpf}</span>}
               <small className="cl-dica">Todo o histórico passa para o CPF; se já houver cadastro no site com ele, juntamos os dois.</small></label>
           )}
         </section>
@@ -984,8 +1014,8 @@ function EditarAluno({ a, aoFechar, aoSalvar }) {
         <div className="cl-rodape">
           <Erro>{erro}</Erro>
           <BotaoAcao className="botao botao--cheio" acao={async () => {
-            setErro('');
-            if (f.cpf && !cpfValido(f.cpf)) { setErro('CPF inválido.'); return; }
+            setErro(''); setErroCpf('');
+            if (f.cpf && !cpfValido(f.cpf)) { setErroCpf('CPF inválido. Confira os números ou deixe em branco.'); campoCpf.current?.focus(); return; }
             const dados = { ...f, whatsapp: soDigitos(f.whatsapp), cpf: soDigitos(f.cpf) || undefined };
             try { await aoSalvar(dados); } catch (e) {
               // CPF de um cadastro que já existe: junta só se a recepção confirmar que é a mesma pessoa
@@ -1028,8 +1058,11 @@ export function VenderModal({ aluno: inicial, aoFechar, aoVender }) {
   const pedidas = useRef({});
   const idsTexto = [planoId, ...extras.map((x) => x.planoId)].filter(Boolean).join(',');
   const promoDe = (id) => (id ? promos[`${id}|${dataVenda}`] : null);
+  // valor que estava no campo antes de aplicar o cupom: tirar ou trocar o código devolve o preço sem o desconto
+  const antesDoCupom = useRef(null);
+  const sujo = useMudou({ cpf: aluno?.cpf || '', planoId, extras, metodo, bandeira, codigo, valor, obs, formas, inicio, dataVenda });
 
-  useEffect(() => { setSimulado(null); setValor(''); }, [planoId]);
+  useEffect(() => { setSimulado(null); setValor(''); antesDoCupom.current = null; }, [planoId]);
   useEffect(() => {
     idsTexto.split(',').filter(Boolean).forEach((id) => {
       const k = `${id}|${dataVenda}`;
@@ -1043,14 +1076,24 @@ export function VenderModal({ aluno: inicial, aoFechar, aoVender }) {
 
   function mudarExtra(chave, mud) { setExtras((l) => l.map((x) => (x.chave === chave ? { ...x, ...mud } : x))); }
 
+  // cupom deixa de valer (código trocado ou apagado, outro item): o valor com desconto não pode ficar como "valor combinado"
+  function desfazerCupom() {
+    const c = antesDoCupom.current;
+    antesDoCupom.current = null;
+    setSimulado(null);
+    if (c && valor === c.aplicado) setValor(c.antes);
+  }
+
   async function aplicarCodigo() {
     setErro('');
     try {
       const r = await chamar('simularPreco', { planoId, cpf: aluno?.cpf, codigo });
+      const aplicado = String(r.valorFinal).replace('.', ',');
+      antesDoCupom.current = { antes: antesDoCupom.current ? antesDoCupom.current.antes : valor, aplicado };
       setSimulado(r);
-      setValor(String(r.valorFinal).replace('.', ','));
+      setValor(aplicado);
     } catch (e) {
-      setSimulado(null);
+      desfazerCupom();
       setErro(e.message);
     }
   }
@@ -1059,7 +1102,10 @@ export function VenderModal({ aluno: inicial, aoFechar, aoVender }) {
     setErro('');
     setEnviando(true);
     try {
-      const comum = { cpf: aluno.cpf, metodo: formas ? formas[0].metodo : metodo, bandeira, parcelas, inicio, dataVenda, obs, formas: formas || undefined };
+      // parcelas só no crédito e no link; bandeira só onde a forma pede (Crédito 3x → Pix não pode sair "Pix 3x")
+      const comParcelas = ['Cartão de crédito', 'Link InfinitePay', 'Link Rede'].includes(metodo);
+      const comum = { cpf: aluno.cpf, metodo: formas ? formas[0].metodo : metodo, bandeira: !formas && pedeBandeira(metodo) ? bandeira : '', parcelas: !formas && comParcelas ? parcelas : 1,
+        inicio, dataVenda, obs, formas: formas || undefined };
       if (varios) {
         await chamar('vender', { ...comum, itens: [{ planoId, valor: valor === '' ? undefined : numBR(valor) }, ...extras.map((x) => ({ planoId: x.planoId, valor: x.valor === '' ? undefined : numBR(x.valor) }))] });
       } else {
@@ -1081,11 +1127,11 @@ export function VenderModal({ aluno: inicial, aoFechar, aoVender }) {
   const completo = !!planoId && extras.every((x) => x.planoId);
   const podeRegistrar = !!aluno && completo && !enviando && !(formas ? !resumoLinhas(formas).ok : faltaBandeira(metodo, bandeira));
   const adicionarItem = () => {
-    setExtras((l) => [...l, { chave: Math.random().toString(36).slice(2), planoId: '', valor: '' }]); setCodigo(''); setSimulado(null);
+    setExtras((l) => [...l, { chave: Math.random().toString(36).slice(2), planoId: '', valor: '' }]); setCodigo(''); desfazerCupom();
     if (formas) { setMetodo(formas[0].metodo); setBandeira(formas[0].bandeira); setFormas(null); }
   };
   return (
-    <Modal rotulo="Plano, aula ou serviço no balcão" titulo="Nova venda" aoFechar={aoFechar} largo>
+    <Modal rotulo="Plano, aula ou serviço no balcão" titulo="Nova venda" aoFechar={aoFechar} largo sujo={sujo}>
       <div className="b-form cl-venda">
         <Passo n={1} titulo="Cliente">
           {!aluno ? (
@@ -1144,7 +1190,7 @@ export function VenderModal({ aluno: inicial, aoFechar, aoVender }) {
                 <label className="b-campo">
                   <span className="rotulo">Cupom ou vale (opcional)</span>
                   <span className="codigo__linha">
-                    <input value={codigo} onChange={(e) => { setCodigo(e.target.value.toUpperCase()); setSimulado(null); }} placeholder="Código" />
+                    <input value={codigo} autoComplete="off" onChange={(e) => { setCodigo(e.target.value.toUpperCase()); desfazerCupom(); }} placeholder="Código" />
                     <button type="button" className="botao botao--linha botao--p" disabled={!codigo.trim()} onClick={aplicarCodigo}>Aplicar</button>
                   </span>
                 </label>
@@ -1284,9 +1330,9 @@ function AplicarVale({ aluno, aoFechar, aoAplicar }) {
   );
 }
 
-// aoAbrir: clicar na linha abre a venda (tela Vendas: corrigir, excluir, estorno)
 // semCliente: dentro da ficha da pessoa o nome é o mesmo em toda linha, então não repete
-export function ListaPagamentos({ lista, acoes, aoAbrir, semCliente }) {
+// (a tela Vendas tem lista própria, com a linha clicável)
+export function ListaPagamentos({ lista, acoes, semCliente }) {
   if (!lista?.length) return <Vazio titulo="Nenhum pagamento">Os pagamentos do site e do balcão aparecem aqui.</Vazio>;
   const tom = { pago: 'ok', pendente: 'aviso', estornado: 'apagado', expirado: 'apagado', descartado: 'apagado', excluido: 'apagado' };
   const nomeSituacao = { excluido: 'excluída' };
@@ -1298,8 +1344,7 @@ export function ListaPagamentos({ lista, acoes, aoAbrir, semCliente }) {
         const forma = `${p.metodo || '—'}${p.bandeira ? ` ${p.bandeira}` : ''}${Number(p.parcelas) > 1 ? ` ${p.parcelas}x` : ''}`;
         return (
           <li key={p.orderNsu}>
-            <div className={`b-item cl-pag${aoAbrir ? ' b-linha-abre' : ''}${p.status === 'excluido' ? ' b-linha-excluida' : ''}`}
-              onClick={aoAbrir ? (e) => { if (!e.target.closest('button, a')) aoAbrir(p); } : undefined}>
+            <div className={`b-item cl-pag${p.status === 'excluido' ? ' b-linha-excluida' : ''}`}>
               <span className="cl-data" title={dataBR(iso)}><strong>{dia ? Number(dia) : '—'}</strong><small>{mes ? `${MESES[Number(mes) - 1]} ${String(ano).slice(2)}` : ''}</small></span>
               <span className="b-item__corpo">
                 <span className="b-item__titulo">{p.descricao}</span>
@@ -1318,7 +1363,7 @@ export function ListaPagamentos({ lista, acoes, aoAbrir, semCliente }) {
               </span>
               <span className="cl-pag__valor">
                 <strong className={p.status === 'excluido' ? 'b-riscado' : undefined}>{real(p.valor)}</strong>
-                {p.taxa > 0 && <small className="vd-liquido" title={`Taxa estimada da maquininha: ${real(p.taxa)} (${String(p.taxaPct).replace('.', ',')}%)`}>líquido {real(p.liquido)}</small>}
+                {p.taxa > 0 && <small className="vd-liquido" title={`Taxa estimada da maquininha: ${real(p.taxa)} (${Number(p.taxaPct || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%)`}>líquido {real(p.liquido)}</small>}
               </span>
               <span className="b-item__lado cl-pag__lado">
                 <Tag tom={tom[p.status] || 'neutro'}>{nomeSituacao[p.status] || p.status}</Tag>

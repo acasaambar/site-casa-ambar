@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBancada } from './sessao.jsx';
 import { useEscFoto } from './agendaUtil.js';
-import { Esqueleto, Erro, Modal, BotaoAcao, Tag, Aviso, Secao, dataBR, hojeIso } from './ui.jsx';
+import { Esqueleto, Erro, Modal, BotaoAcao, Tag, Aviso, Secao, dataBR, hojeIso, plural, useMudou } from './ui.jsx';
 import './css/clientes.css';
-import { cacheFotos, reduzirFoto } from './fotos.js';
+import { cacheFotos, reduzirFotos, lerRascunho, guardarRascunho } from './fotos.js';
 
 export function Foto({ id, aoAbrir, alt = 'Foto da evolução' }) {
   const { chamar } = useBancada();
@@ -16,8 +16,26 @@ export function Foto({ id, aoAbrir, alt = 'Foto da evolução' }) {
     return () => { vivo = false; };
   }, [id, src, chamar]);
   if (falhou) return <span className="pt-foto pt-foto--erro">foto indisponível</span>;
-  if (!src) return <span className="pt-foto pt-foto--carregando" aria-label="Carregando foto" />;
+  if (!src) return <span className="pt-foto pt-foto--carregando" role="img" aria-label="Carregando foto" />;
   return <button type="button" className="pt-foto" onClick={() => aoAbrir(src)}><img src={src} alt={alt} /></button>;
+}
+
+// foto em tela cheia: botão de fechar com foco ao abrir, Esc ou toque fora fecham, o foco volta para a miniatura
+export function FotoAmpliada({ src, alt, aoFechar }) {
+  const botao = useRef(null);
+  useEscFoto(src, aoFechar);
+  useEffect(() => {
+    const antes = document.activeElement;
+    botao.current?.focus();
+    return () => { if (antes?.isConnected) antes.focus?.(); };
+  }, []);
+  return (
+    <div className="pt-ampliada" role="dialog" aria-modal="true" aria-label="Foto ampliada" onClick={aoFechar}
+      onKeyDown={(e) => { if (e.key === 'Tab') { e.preventDefault(); botao.current?.focus(); } }}>
+      <img src={src} alt={alt} />
+      <button ref={botao} type="button" className="b-fechar" aria-label="Fechar a foto" onClick={aoFechar}><span aria-hidden="true">×</span></button>
+    </div>
+  );
 }
 
 // alvo: { atendimentoId } (pela agenda) ou { cpf } (pela ficha da cliente)
@@ -27,7 +45,6 @@ export function ProntuarioConteudo({ alvo, editavel = true }) {
   const [erro, setErro] = useState('');
   const [editarFicha, setEditarFicha] = useState(false);
   const [ampliada, setAmpliada] = useState('');
-  useEscFoto(ampliada, () => setAmpliada(''));
   const chave = JSON.stringify(alvo);
   useEffect(() => {
     let vivo = true;
@@ -101,34 +118,45 @@ export function ProntuarioConteudo({ alvo, editavel = true }) {
       </Secao>
       <Erro>{erro}</Erro>
       {editarFicha && <EditarFicha alvo={alvo} f={f} condicoes={p.condicoes} aoFechar={() => setEditarFicha(false)} aoSalvar={(r) => { setP(r); setEditarFicha(false); }} />}
-      {ampliada && (
-        <div className="pt-ampliada" role="dialog" aria-label="Foto ampliada" onClick={() => setAmpliada('')} onKeyDown={(e) => e.key === 'Escape' && setAmpliada('')} tabIndex={-1}>
-          <img src={ampliada} alt="Foto da evolução ampliada" />
-          <button type="button" className="b-fechar" aria-label="Fechar">×</button>
-        </div>
-      )}
+      {ampliada && <FotoAmpliada src={ampliada} alt="Foto da evolução ampliada" aoFechar={() => setAmpliada('')} />}
     </div>
   );
 }
 
+const MAX_FOTOS_SESSAO = 6;
 function NovaEvolucao({ alvo, fotosOk, aoSalvar }) {
   const { chamar } = useBancada();
-  const [texto, setTexto] = useState('');
+  // o texto da sessão fica guardado como rascunho até salvar (trocar de aba ou de tela não apaga)
+  const chaveRascunho = 'evolucao|' + JSON.stringify(alvo);
+  const [texto, setTexto] = useState(() => lerRascunho(chaveRascunho)?.texto || '');
   const [fotos, setFotos] = useState([]);
   const [erro, setErro] = useState('');
+  const [aviso, setAviso] = useState('');
   const input = useRef(null);
+  useEffect(() => { guardarRascunho(chaveRascunho, texto.trim() ? { texto } : null); }, [chaveRascunho, texto]);
+  // fotos ainda não salvas se perdem ao fechar a página: avisa antes
+  const mudou = !!texto.trim() || fotos.length > 0;
+  useEffect(() => {
+    if (!mudou) return undefined;
+    const avisar = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', avisar);
+    return () => window.removeEventListener('beforeunload', avisar);
+  }, [mudou]);
   async function adicionar(lista) {
-    setErro('');
+    setErro(''); setAviso('');
+    const cabem = MAX_FOTOS_SESSAO - fotos.length;
+    const escolhidas = [...lista];
     try {
-      const novas = await Promise.all([...lista].slice(0, 6 - fotos.length).map(reduzirFoto));
-      setFotos((x) => [...x, ...novas].slice(0, 6));
+      const novas = await reduzirFotos(escolhidas.slice(0, cabem));
+      setFotos((x) => [...x, ...novas].slice(0, MAX_FOTOS_SESSAO));
+      if (escolhidas.length > cabem) setAviso(`Cabem ${MAX_FOTOS_SESSAO} fotos por sessão: ${plural(escolhidas.length - cabem, 'foto ficou de fora', 'fotos ficaram de fora')}.`);
     } catch (e) { setErro(e.message); }
   }
   return (
     <div className="pt-nova">
       <label className="pt-nova__campo">
         <span className="rotulo">Nova sessão</span>
-        <textarea rows={3} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Como foi a sessão: área tratada, produtos, reação da pele, orientação para casa…" aria-label="Anotação da sessão" />
+        <textarea rows={3} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Como foi a sessão: área tratada, produtos, reação da pele, orientação para casa…" />
       </label>
       {fotos.length > 0 && (
         <div className="pt-fotos">
@@ -139,16 +167,18 @@ function NovaEvolucao({ alvo, fotosOk, aoSalvar }) {
         </div>
       )}
       <div className="pt-nova__acoes">
-        <input ref={input} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { adicionar(e.target.files); e.target.value = ''; }} />
-        <button type="button" className="botao botao--linha botao--p" disabled={fotos.length >= 6} onClick={() => input.current?.click()}>
-          {fotos.length ? `Mais fotos (${fotos.length}/6)` : 'Fotos de antes e depois'}
+        {/* sem "capture": no celular dá para tirar a foto na hora ou escolher da galeria */}
+        <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => { adicionar(e.target.files); e.target.value = ''; }} />
+        <button type="button" className="botao botao--linha botao--p" disabled={fotos.length >= MAX_FOTOS_SESSAO} onClick={() => input.current?.click()}>
+          {fotos.length ? `Mais fotos (${fotos.length}/${MAX_FOTOS_SESSAO})` : 'Fotos de antes e depois'}
         </button>
         {!fotosOk && fotos.length > 0 && <Tag tom="aviso">a ficha diz que as fotos não foram autorizadas</Tag>}
         <BotaoAcao className="botao botao--cheio botao--p" disabled={!texto.trim() && !fotos.length} acao={async () => {
           setErro('');
-          try { aoSalvar(await chamar('salvarEvolucao', { ...alvo, anotacao: texto, fotos, data: hojeIso() })); setTexto(''); setFotos([]); } catch (e) { setErro(e.message); }
+          try { aoSalvar(await chamar('salvarEvolucao', { ...alvo, anotacao: texto, fotos, data: hojeIso() })); setTexto(''); setFotos([]); setAviso(''); guardarRascunho(chaveRascunho, null); } catch (e) { setErro(e.message); }
         }}>Salvar registro</BotaoAcao>
       </div>
+      {aviso && <p className="b-suave rc-aviso" role="status">{aviso}</p>}
       <Erro>{erro}</Erro>
     </div>
   );
@@ -160,10 +190,11 @@ function EditarFicha({ alvo, f, condicoes, aoFechar, aoSalvar }) {
     acidos: f?.acidos || '', procedimentos: f?.procedimentos || '', exposicaoSolar: f?.exposicaoSolar || '', fototipo: f?.fototipo || '', tipoPele: f?.tipoPele || '',
     obs: f?.obs || '', consentimentoFotos: f ? f.consentimentoFotos : false });
   const [erro, setErro] = useState('');
+  const sujo = useMudou(x);
   const campo = (k) => ({ value: x[k], onChange: (e) => setX({ ...x, [k]: e.target.value }) });
   const alterna = (c) => setX({ ...x, condicoes: x.condicoes.includes(c) ? x.condicoes.filter((y) => y !== c) : [...x.condicoes, c] });
   return (
-    <Modal titulo="Ficha de estética" rotulo="Preencha durante o atendimento. Só a equipe vê." aoFechar={aoFechar} largo>
+    <Modal titulo="Ficha de estética" rotulo="Preencha durante o atendimento. Só a equipe vê." aoFechar={aoFechar} largo sujo={sujo}>
       <div className="b-form cl-form">
         <section className="cl-bloco">
           <h3 className="cl-bloco__titulo">Queixa e objetivo</h3>

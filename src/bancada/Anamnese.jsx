@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useBancada } from './sessao.jsx';
-import { useEscFoto } from './agendaUtil.js';
-import { useDados, Carregando, Esqueleto, Erro, Cabecalho, Abas, BotaoAcao, Vazio, Tag, Secao, MESES, real, dataBR, plural } from './ui.jsx';
+import { useDados, Carregando, Esqueleto, Erro, Cabecalho, Abas, BotaoAcao, Vazio, Tag, Secao, Aviso, MESES, real, dataBR, plural } from './ui.jsx';
 import './css/clientes.css';
 import { Avatar } from './CamposCliente.jsx';
-import { Foto, ProntuarioConteudo } from './Prontuario.jsx';
-import { reduzirFoto } from './fotos.js';
+import { Foto, FotoAmpliada, ProntuarioConteudo } from './Prontuario.jsx';
+import { reduzirFotos, lerRascunho, guardarRascunho } from './fotos.js';
 
 const MAX_FOTOS = 30;
 const quando = (t) => (t ? `${dataBR(t.slice(0, 10))} às ${t.slice(11, 16)}` : '');
@@ -22,10 +21,20 @@ export function AnamneseConteudo({ alvo }) {
   const [erro, setErro] = useState('');
   const [editando, setEditando] = useState(null); // null | 'nova' | anotação
   const [ampliada, setAmpliada] = useState('');
-  useEscFoto(ampliada, () => setAmpliada(''));
+  // texto que estava sendo escrito antes de trocar de aba ou de tela: o editor reabre com ele
+  const chaveRascunho = 'anamnese|' + chave;
   useEffect(() => {
     let vivo = true;
-    chamar('anamnesesProf', alvo).then((r) => vivo && setDados(r)).catch((e) => vivo && setErro(e.message));
+    chamar('anamnesesProf', alvo).then((r) => {
+      if (!vivo) return;
+      setDados(r);
+      const rascunho = lerRascunho(chaveRascunho);
+      if (!rascunho) return;
+      const dela = rascunho.id ? r.anotacoes.find((x) => x.id === rascunho.id && x.podeEditar) : null;
+      if (!rascunho.id) setEditando((e) => e || 'nova');
+      else if (dela) setEditando((e) => e || dela);
+      else guardarRascunho(chaveRascunho, null);
+    }).catch((e) => vivo && setErro(e.message));
     return () => { vivo = false; };
   }, [chave]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -37,7 +46,7 @@ export function AnamneseConteudo({ alvo }) {
         ajuda="Escreva do seu jeito: queixa, histórico, rotina, o que observou. Sem limite de tamanho. As fotos ficam numa pasta privada."
         acoes={!editando && <button type="button" className="botao botao--cheio botao--p" onClick={() => setEditando('nova')}>Nova anamnese</button>}>
         {editando && (
-          <EditorAnamnese alvo={alvo} anotacao={editando === 'nova' ? null : editando} aoCancelar={() => setEditando(null)}
+          <EditorAnamnese key={editando === 'nova' ? 'nova' : editando.id} alvo={alvo} chaveRascunho={chaveRascunho} anotacao={editando === 'nova' ? null : editando} aoCancelar={() => setEditando(null)}
             aoSalvar={(r) => { setDados(r); setEditando(null); }} />
         )}
         {dados.anotacoes.length === 0 && !editando && (
@@ -56,12 +65,7 @@ export function AnamneseConteudo({ alvo }) {
         </ol>
       </Secao>
       <Erro>{erro}</Erro>
-      {ampliada && (
-        <div className="pt-ampliada" role="dialog" aria-label="Foto ampliada" onClick={() => setAmpliada('')} onKeyDown={(e) => e.key === 'Escape' && setAmpliada('')} tabIndex={-1}>
-          <img src={ampliada} alt="Foto da anamnese ampliada" />
-          <button type="button" className="b-fechar" aria-label="Fechar">×</button>
-        </div>
-      )}
+      {ampliada && <FotoAmpliada src={ampliada} alt="Foto da anamnese ampliada" aoFechar={() => setAmpliada('')} />}
     </div>
   );
 }
@@ -71,12 +75,16 @@ function ItemAnamnese({ x, aoAmpliar, aoEditar, aoApagar }) {
   const [completo, setCompleto] = useState(null);
   const [aberto, setAberto] = useState(false);
   const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState('');
   const texto = completo ?? x.texto;
   const comprido = texto.length > 1200;
   async function abrirTudo() {
+    setErro('');
     if (x.longo && completo == null) {
       setCarregando(true);
-      try { setCompleto((await chamar('anamneseProf', { id: x.id })).texto); } finally { setCarregando(false); }
+      try { setCompleto((await chamar('anamneseProf', { id: x.id })).texto); }
+      catch (e) { setErro(e.message || 'Não deu para abrir o texto. Tente de novo.'); return; }
+      finally { setCarregando(false); }
     }
     setAberto(true);
   }
@@ -101,30 +109,37 @@ function ItemAnamnese({ x, aoAmpliar, aoEditar, aoApagar }) {
           {carregando ? 'Abrindo…' : `Ler tudo (${x.tamanho.toLocaleString('pt-BR')} caracteres)`}
         </button>
       ) : null}
+      <Erro>{erro}</Erro>
       {x.fotos.length > 0 && <div className="pt-fotos an-fotos">{x.fotos.map((id) => <Foto key={id} id={id} aoAbrir={aoAmpliar} alt="Foto da anamnese" />)}</div>}
     </li>
   );
 }
 
-function EditorAnamnese({ alvo, anotacao, aoCancelar, aoSalvar }) {
+function EditorAnamnese({ alvo, chaveRascunho, anotacao, aoCancelar, aoSalvar }) {
   const { chamar } = useBancada();
-  const [titulo, setTitulo] = useState(anotacao?.titulo || '');
-  const [texto, setTexto] = useState(anotacao && !anotacao.longo ? anotacao.texto : '');
+  const idRascunho = anotacao?.id || '';
+  // rascunho guardado desta mesma anamnese (trocou de aba ou de tela no meio da escrita)
+  const [recuperado] = useState(() => { const r = lerRascunho(chaveRascunho); return r && (r.id || '') === idRascunho ? r : null; });
+  const tituloOriginal = anotacao?.titulo || '';
+  const [titulo, setTitulo] = useState(recuperado ? recuperado.titulo : tituloOriginal);
+  const textoSalvo = anotacao && !anotacao.longo ? anotacao.texto : '';
+  const [texto, setTexto] = useState(recuperado ? recuperado.texto : textoSalvo);
   const [carregandoTexto, setCarregandoTexto] = useState(!!anotacao?.longo);
   const [novas, setNovas] = useState([]);
   const [remover, setRemover] = useState([]);
   const [erro, setErro] = useState('');
+  const [aviso, setAviso] = useState('');
+  const [mostrarRecuperado, setMostrarRecuperado] = useState(!!recuperado);
   const [ampliada, setAmpliada] = useState('');
-  useEscFoto(ampliada, () => setAmpliada(''));
   const input = useRef(null);
   const area = useRef(null);
-  const [original, setOriginal] = useState(texto);
+  const [original, setOriginal] = useState(textoSalvo);
 
-  // anamnese longa: busca o texto inteiro antes de editar
+  // anamnese longa: busca o texto inteiro antes de editar (com rascunho, o texto da tela continua o do rascunho)
   useEffect(() => {
     if (!anotacao?.longo) return undefined;
     let vivo = true;
-    chamar('anamneseProf', { id: anotacao.id }).then((r) => { if (vivo) { setTexto(r.texto); setOriginal(r.texto); setCarregandoTexto(false); } })
+    chamar('anamneseProf', { id: anotacao.id }).then((r) => { if (vivo) { if (!recuperado) setTexto(r.texto); setOriginal(r.texto); setCarregandoTexto(false); } })
       .catch((e) => vivo && setErro(e.message));
     return () => { vivo = false; };
   }, [anotacao]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -137,8 +152,13 @@ function EditorAnamnese({ alvo, anotacao, aoCancelar, aoSalvar }) {
     el.style.height = `${Math.max(el.scrollHeight + 4, 260)}px`;
   }, [texto, carregandoTexto]);
 
-  // não perder o que foi escrito ao fechar a aba por engano
-  const mudou = texto !== original || novas.length > 0 || remover.length > 0;
+  // não perder o que foi escrito: rascunho guardado a cada mudança (troca de aba ou de tela) e aviso ao fechar a página
+  const textoMudou = !carregandoTexto && (texto !== original || titulo !== tituloOriginal);
+  const mudou = textoMudou || (carregandoTexto && !!recuperado) || novas.length > 0 || remover.length > 0;
+  useEffect(() => {
+    if (carregandoTexto) return;
+    guardarRascunho(chaveRascunho, textoMudou ? { id: idRascunho, titulo, texto } : null);
+  }, [chaveRascunho, idRascunho, titulo, texto, textoMudou, carregandoTexto]);
   useEffect(() => {
     if (!mudou) return undefined;
     const aviso = (e) => { e.preventDefault(); e.returnValue = ''; };
@@ -149,16 +169,30 @@ function EditorAnamnese({ alvo, anotacao, aoCancelar, aoSalvar }) {
   const fotosAtuais = (anotacao?.fotos || []).filter((f) => !remover.includes(f));
   const total = fotosAtuais.length + novas.length;
   async function adicionar(lista) {
-    setErro('');
+    setErro(''); setAviso('');
+    const cabem = MAX_FOTOS - total;
+    const escolhidas = [...lista];
     try {
-      const fotos = await Promise.all([...lista].slice(0, MAX_FOTOS - total).map(reduzirFoto));
+      const fotos = await reduzirFotos(escolhidas.slice(0, cabem));
       setNovas((x) => [...x, ...fotos]);
+      if (escolhidas.length > cabem) setAviso(`Cabem ${MAX_FOTOS} fotos por anamnese: ${plural(escolhidas.length - cabem, 'foto ficou de fora', 'fotos ficaram de fora')}.`);
     } catch (e) { setErro(e.message); }
+  }
+  function descartarRascunho() {
+    setTitulo(tituloOriginal);
+    setTexto(original);
+    setMostrarRecuperado(false);
+    guardarRascunho(chaveRascunho, null);
   }
 
   return (
     <section className="an-editor" aria-label={anotacao ? 'Editar anamnese' : 'Nova anamnese'}>
       <h3 className="an-editor__titulo">{anotacao ? 'Editar anamnese' : 'Nova anamnese'}</h3>
+      {mostrarRecuperado && (
+        <Aviso tom="info" titulo="Rascunho recuperado" acao={<button type="button" className="botao botao--fantasma botao--p" onClick={descartarRascunho}>Descartar rascunho</button>}>
+          O texto voltou. Fotos não salvas precisam ser escolhidas de novo.
+        </Aviso>
+      )}
       <label className="b-campo"><span className="rotulo">Título</span>
         <input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Ex.: Primeira consulta" maxLength={120} /></label>
       <label className="b-campo"><span className="rotulo">Anamnese</span>
@@ -188,21 +222,20 @@ function EditorAnamnese({ alvo, anotacao, aoCancelar, aoSalvar }) {
           {total ? 'Mais fotos' : 'Adicionar fotos'}
         </button>
         <span className="an-editor__dir">
-          <button type="button" className="botao botao--fantasma botao--p" onClick={() => { if (!mudou || window.confirm('Sair sem salvar o que foi escrito?')) aoCancelar(); }}>Cancelar</button>
+          <button type="button" className="botao botao--fantasma botao--p" onClick={() => { if (!mudou || window.confirm('Sair sem salvar o que foi escrito?')) { guardarRascunho(chaveRascunho, null); aoCancelar(); } }}>Cancelar</button>
           <BotaoAcao className="botao botao--cheio botao--p" disabled={carregandoTexto || (!texto.trim() && !total)} acao={async () => {
             setErro('');
             try {
-              aoSalvar(await chamar('salvarAnamneseProf', { ...alvo, id: anotacao?.id, titulo, texto, fotos: novas, remover }));
+              const r = await chamar('salvarAnamneseProf', { ...alvo, id: anotacao?.id, titulo, texto, fotos: novas, remover });
+              guardarRascunho(chaveRascunho, null);
+              aoSalvar(r);
             } catch (e) { setErro(e.message); }
           }}>Salvar anamnese</BotaoAcao>
         </span>
       </div>
+      {aviso && <p className="b-suave rc-aviso" role="status">{aviso}</p>}
       <Erro>{erro}</Erro>
-      {ampliada && (
-        <div className="pt-ampliada" role="dialog" aria-label="Foto ampliada" onClick={() => setAmpliada('')} tabIndex={-1}>
-          <img src={ampliada} alt="Foto ampliada" />
-        </div>
-      )}
+      {ampliada && <FotoAmpliada src={ampliada} alt="Foto ampliada" aoFechar={() => setAmpliada('')} />}
     </section>
   );
 }

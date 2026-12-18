@@ -39,6 +39,7 @@ export function PainelVelocidade() {
   const { membro, chamar } = useBancada();
   const [versao, setVersao] = useState(0);
   const [aviso, setAviso] = useState('');
+  const [feito, setFeito] = useState('');
   const medidas = useMemo(() => lerMedidas(), [versao]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const linhas = useMemo(() => {
@@ -95,21 +96,21 @@ export function PainelVelocidade() {
         {textoTrocas && <Aviso tom="aviso" titulo={textoTrocas}>A bancada descartou e buscou de novo; se o número crescer, mande o resumo para o Fábio.</Aviso>}
         <div className="b-tabela-caixa vel-tabela">
           <table className="b-tabela">
-            <thead><tr><th>Ação</th><th>Vezes</th><th>Total</th><th>Servidor</th><th>Abas da planilha</th><th>Abas do cache</th></tr></thead>
+            <thead><tr><th>Ação</th><th className="num">Vezes</th><th className="num">Total</th><th className="num">Servidor</th><th className="num">Abas da planilha</th><th className="num">Abas do cache</th></tr></thead>
             <tbody>
               {linhas.map((l) => (
                 <tr key={l.acao}>
                   <td data-rotulo="Ação"><strong className="vel-nome">{l.nome}</strong></td>
-                  <td data-rotulo="Vezes">{l.vezes}</td>
-                  <td data-rotulo="Total">
+                  <td data-rotulo="Vezes" className="num">{l.vezes}</td>
+                  <td data-rotulo="Total" className="num">
                     <span className="vel-total">
                       <strong className={`vel-tempo${tom(l.total)}`}>{seg(l.total)}</strong>
                       <span className="vel-barra" aria-hidden="true"><i style={{ width: `${Math.round(((l.total || 0) / maxTotal) * 100)}%` }} /></span>
                     </span>
                   </td>
-                  <td data-rotulo="Servidor">{seg(l.servidor)}</td>
-                  <td data-rotulo="Abas da planilha">{qtdTxt(l.planilha)}</td>
-                  <td data-rotulo="Abas do cache">{qtdTxt(l.cache)}</td>
+                  <td data-rotulo="Servidor" className="num">{seg(l.servidor)}</td>
+                  <td data-rotulo="Abas da planilha" className="num">{qtdTxt(l.planilha)}</td>
+                  <td data-rotulo="Abas do cache" className="num">{qtdTxt(l.cache)}</td>
                 </tr>
               ))}
             </tbody>
@@ -117,16 +118,21 @@ export function PainelVelocidade() {
         </div>
       </>)}
       <Erro>{aviso}</Erro>
+      {feito && <Aviso tom="ok">{feito}</Aviso>}
       <div className="b-botoes vel-botoes">
         {medidas.length > 0 && (
           <BotaoAcao className="botao botao--linha botao--p" acao={async () => {
-            try { await navigator.clipboard.writeText(texto()); setAviso(''); } catch { setAviso('Não deu para copiar. Tire um print desta tela.'); }
+            setFeito('');
+            try { await navigator.clipboard.writeText(texto()); setAviso(''); setFeito('Resumo copiado.'); } catch { setAviso('Não deu para copiar. Tire um print desta tela.'); }
           }}><Icone nome="copiar" tamanho={16} />Copiar o resumo</BotaoAcao>
         )}
-        {medidas.length > 0 && <button type="button" className="botao botao--linha botao--p" onClick={() => { limparMedidas(); setVersao((v) => v + 1); }}><Icone nome="atualizar" tamanho={16} />Começar a medir de novo</button>}
+        {medidas.length > 0 && <button type="button" className="botao botao--linha botao--p" onClick={() => {
+          if (!window.confirm('Apagar as medições deste computador e começar a medir de novo?')) return;
+          limparMedidas(); setVersao((v) => v + 1); setFeito('');
+        }}><Icone nome="atualizar" tamanho={16} />Começar a medir de novo</button>}
         {pode(membro, 'admin') && (
           <BotaoAcao className="botao botao--linha botao--p" confirmar="Ler a planilha de novo? Use depois de mudar algo direto na planilha (as telas mostram a mudança na hora)."
-            acao={async () => { await chamar('lerPlanilhaDeNovo', {}); setAviso(''); }}><Icone nome="folha" tamanho={16} />Ler a planilha de novo</BotaoAcao>
+            acao={async () => { setFeito(''); await chamar('lerPlanilhaDeNovo', {}); setAviso(''); setFeito('Pronto: a bancada vai ler a planilha de novo nos próximos pedidos.'); }}><Icone nome="folha" tamanho={16} />Ler a planilha de novo</BotaoAcao>
         )}
       </div>
     </div>

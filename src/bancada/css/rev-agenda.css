@@ -1,0 +1,29 @@
+/* Revisão de dez/2026 · telas de agenda (acréscimos pontuais desta revisão) */
+
+/* presença: erro colado na linha da pessoa (ocupa a linha toda da grade) */
+.ag-res__item > .ag-res__erro { grid-column: 1 / -1; margin: 0; padding: 8px 12px; font-size: 14px; }
+.ag-res__item[aria-busy="true"] .ag-pres { opacity: 0.7; }
+.ag-pres__botao:disabled { cursor: progress; }
+/* lista de espera: "Avisar" não marcou */
+.ag-esp > li > .ag-esp__erro { grid-column: 2 / -1; margin: 0; padding: 8px 12px; font-size: 14px; }
+.ag-pondo { margin: 0; padding: 12px 0; font-size: 15px; }
+
+/* agendar serviço: o que falta para o botão ligar; aviso de que o pacote ficou marcado */
+.ag-falta { margin: 0; font-size: 14px; color: var(--b-suave); }
+.ag-nota-pacote { margin: 4px 0 0; font-size: 14px; }
+
+/* celular: bloqueio que a profissional só vê (não é botão) */
+.am-card--so { cursor: default; }
+.am-card--so:active { filter: none; }
+
+/* Hoje: dia sem nada marcado, com o atalho para agendar */
+.hoje-vazio--nada { flex-wrap: wrap; }
+.hoje-vazio--nada .botao { margin-left: auto; }
+
+/* horário da profissional: turno com início depois do fim ou por cima de outro */
+.hr-turnos > .hr-erro { flex-basis: 100%; margin: 0; padding: 6px 10px; font-size: 14px; }
+
+/* grade de aulas: erro do campo colado nele; erro ao abrir com "Tentar de novo" */
+.ga-erro-campo { display: block; margin: 6px 0 0; padding: 6px 10px; font-size: 14px; }
+.ga-erro { display: grid; gap: 10px; justify-items: start; }
+.ga-dias:focus-visible { outline: 2px solid var(--b-foco, #6F784D); outline-offset: 4px; border-radius: 12px; }

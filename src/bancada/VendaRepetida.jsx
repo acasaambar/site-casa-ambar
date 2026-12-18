@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import './css/vendas.css';
 import { registrarPerguntaDeVendaRepetida } from '../lib/api.js';
-import { Modal, Aviso, real, dataBR } from './ui.jsx';
+import { Modal, Aviso, real, dataBR, ehToque } from './ui.jsx';
 
 // Janela única da proteção contra venda duplicada: o servidor recusou (VENDA_DUPLICADA) porque já existe uma venda
 // do mesmo cliente, item e valor no dia. Vale para todas as portas (Vendas, agenda, aula avulsa, comanda).
@@ -20,6 +20,8 @@ export default function VendaRepetida() {
   const [outro, setOutro] = useState('');
 
   useEffect(() => registrarPerguntaDeVendaRepetida((dados) => new Promise((resolve) => {
+    // chegou outro pedido com a janela aberta: o anterior é cancelado (antes ficava esperando para sempre)
+    resolver.current?.(null);
     resolver.current = resolve;
     setMotivo('');
     setOutro('');
@@ -68,7 +70,7 @@ export default function VendaRepetida() {
           {motivo === 'Outro motivo' && (
             <label className="b-campo">
               <span className="rotulo">Qual?</span>
-              <input value={outro} maxLength={100} onChange={(e) => setOutro(e.target.value)} autoFocus />
+              <input value={outro} maxLength={100} onChange={(e) => setOutro(e.target.value)} autoFocus={!ehToque()} />
             </label>
           )}
         </fieldset>

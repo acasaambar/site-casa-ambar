@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import './css/marketing.css';
 import { useBancada, pode } from './sessao.jsx';
-import { useDados, Esqueleto, Erro, Cabecalho, Modal, BotaoAcao, Vazio, Tag, Abas, Segmento, Aviso, Secao, real, dataBR, dataCurta, hora, linkWhats, primeiro, telFmt, somarDias, hojeIso,
+import { useDados, useMudou, Esqueleto, Erro, Cabecalho, Modal, BotaoAcao, Vazio, Tag, Abas, Segmento, Aviso, Secao, real, dataBR, dataCurta, hora, linkWhats, primeiro, telFmt, somarDias, hojeIso,
   numBR, MESES_LONGOS, DIAS_LONGOS, diaSemana, plural } from './ui.jsx';
 import { Cupons } from './Vales.jsx';
 import { useCatalogoComanda } from './Comandas.jsx';
@@ -17,12 +17,14 @@ export default function Marketing() {
   const local = useLocation();
   const { membro } = useBancada();
   const [aba, setAba] = useState(local.state?.aba || 'promocoes');
+  // a campanha em andamento (público, texto e quem já recebeu no WhatsApp) sobrevive à troca de aba
+  const [memCampanha, setMemCampanha] = useState(null);
   return (
     <>
       <Cabecalho titulo="Marketing">Promoções, campanhas, lembretes e retornos para a casa cheia</Cabecalho>
       <Abas atual={aba} aoMudar={setAba} itens={[['promocoes', 'Promoções'], ['campanhas', 'Campanhas'], ['lembretes', 'Lembretes'], ['retornos', 'Retornos'], ['cupons', 'Cupons']]} />
       {aba === 'promocoes' && <Promocoes admin={pode(membro, 'admin')} />}
-      {aba === 'campanhas' && <Campanhas admin={pode(membro, 'admin')} />}
+      {aba === 'campanhas' && <Campanhas admin={pode(membro, 'admin')} memoria={memCampanha} guardar={setMemCampanha} />}
       {aba === 'lembretes' && <Lembretes />}
       {aba === 'retornos' && <Retornos admin={pode(membro, 'admin')} />}
       {aba === 'cupons' && <Cupons podeEditar={pode(membro, 'admin')} />}
@@ -101,6 +103,7 @@ function EditarPromocao({ p, catalogo, aoFechar, aoSalvar }) {
     grupos: p.grupos || [], itens: p.itens || [], dias: p.dias || [], de: p.de || '', ate: p.ate || '', onde: p.onde, ativo: p.ativo !== false });
   const [busca, setBusca] = useState('');
   const [erro, setErro] = useState('');
+  const sujo = useMudou(f);
   const alterna = (k, v) => setF((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((y) => y !== v) : [...x[k], v] }));
   const achados = useMemo(() => {
     const q = busca.trim().toLowerCase();
@@ -117,14 +120,14 @@ function EditarPromocao({ p, catalogo, aoFechar, aoSalvar }) {
     return `Ex.: ${it.nome} de ${real(it.preco)} por ${real(Math.max(0, final))}`;
   })();
   return (
-    <Modal titulo={p.id ? p.nome : 'Nova promoção'} rotulo="Automática, sem código" aoFechar={aoFechar} largo>
+    <Modal titulo={p.id ? p.nome : 'Nova promoção'} rotulo="Automática, sem código" aoFechar={aoFechar} largo sujo={sujo}>
       <div className="b-form">
         <label className="b-campo"><span className="rotulo">Nome</span><input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Ex.: Terça da pele" /></label>
         <label className="b-campo"><span className="rotulo">Descrição (opcional)</span><input value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></label>
         <fieldset className="b-opcoes b-opcoes--linha mk-tipos">
           <legend className="rotulo">Tipo de promoção</legend>
           {[['percentual', 'Porcentagem', '% sobre o preço'], ['valor', 'Valor', 'R$ a menos'], ['preco_fixo', 'Preço fixo', 'para um item'], ['bonus', 'Aulas de presente', 'compra e ganha mais aulas']].map(([id, t, d]) => (
-            <label key={id} className={f.tipo === id ? 'ativo' : ''}><input type="radio" checked={f.tipo === id} onChange={() => setF({ ...f, tipo: id })} /><span><strong>{t}</strong><small>{d}</small></span></label>
+            <label key={id} className={f.tipo === id ? 'ativo' : ''}><input type="radio" name="promo-tipo" checked={f.tipo === id} onChange={() => setF({ ...f, tipo: id })} /><span><strong>{t}</strong><small>{d}</small></span></label>
           ))}
         </fieldset>
         <label className="b-campo"><span className="rotulo">{f.tipo === 'percentual' ? 'Desconto (%)' : f.tipo === 'valor' ? 'Desconto (R$)' : f.tipo === 'bonus' ? 'Quantas aulas de presente' : 'Preço na promoção (R$)'}</span>
@@ -137,11 +140,11 @@ function EditarPromocao({ p, catalogo, aoFechar, aoSalvar }) {
         <fieldset className="b-opcoes">
           <legend className="rotulo">Vale para</legend>
           <div className="b-filtros">
-            {GRUPOS.map((g) => <button key={g} type="button" className={`b-chip${f.grupos.includes(g) ? ' b-chip--ativo' : ''}`} onClick={() => alterna('grupos', g)}>{g}</button>)}
+            {GRUPOS.map((g) => <button key={g} type="button" aria-pressed={f.grupos.includes(g)} className={`b-chip${f.grupos.includes(g) ? ' b-chip--ativo' : ''}`} onClick={() => alterna('grupos', g)}>{g}</button>)}
           </div>
           {f.itens.length > 0 && (
             <div className="b-filtros">
-              {f.itens.map((id) => <button key={id} type="button" className="b-chip b-chip--ativo" onClick={() => alterna('itens', id)}>{catalogo?.itens.find((i) => i.id === id)?.nome || id} ×</button>)}
+              {f.itens.map((id) => <button key={id} type="button" className="b-chip b-chip--ativo" onClick={() => alterna('itens', id)}>{catalogo?.itens.find((i) => i.id === id)?.nome || id} <span aria-hidden="true">×</span><span className="b-so-leitor">(tirar)</span></button>)}
             </div>
           )}
           <div className="b-busca">
@@ -155,7 +158,7 @@ function EditarPromocao({ p, catalogo, aoFechar, aoSalvar }) {
         <fieldset className="b-opcoes">
           <legend className="rotulo">Dias da semana</legend>
           <div className="b-filtros">
-            {[1, 2, 3, 4, 5, 6, 0].map((d) => <button key={d} type="button" className={`b-chip${f.dias.includes(d) ? ' b-chip--ativo' : ''}`} onClick={() => alterna('dias', d)}>{DIAS_LONGOS[d]}</button>)}
+            {[1, 2, 3, 4, 5, 6, 0].map((d) => <button key={d} type="button" aria-pressed={f.dias.includes(d)} className={`b-chip${f.dias.includes(d) ? ' b-chip--ativo' : ''}`} onClick={() => alterna('dias', d)}>{DIAS_LONGOS[d]}</button>)}
           </div>
           <span className="b-suave">{!f.dias.length ? 'Nenhum marcado: todos os dias.' : 'Conta o dia do atendimento.'}</span>
         </fieldset>
@@ -166,7 +169,7 @@ function EditarPromocao({ p, catalogo, aoFechar, aoSalvar }) {
         <fieldset className="b-opcoes b-opcoes--linha">
           <legend className="rotulo">Onde vale</legend>
           {[['ambos', 'Site e balcão'], ['bancada', 'Só no balcão'], ['site', 'Só no site']].map(([id, t]) => (
-            <label key={id} className={f.onde === id ? 'ativo' : ''}><input type="radio" checked={f.onde === id} onChange={() => setF({ ...f, onde: id })} /><span><strong>{t}</strong></span></label>
+            <label key={id} className={f.onde === id ? 'ativo' : ''}><input type="radio" name="promo-onde" checked={f.onde === id} onChange={() => setF({ ...f, onde: id })} /><span><strong>{t}</strong></span></label>
           ))}
         </fieldset>
         <Aviso tom="info">No site entram só aulas de Yoga e Pilates (serviços são agendados pela bancada).</Aviso>
@@ -203,29 +206,45 @@ const MODELOS = {
   padrao: ['Novidades da Casa Âmbar', 'Oi, {nome}!\n\n'],
 };
 
-function Campanhas({ admin }) {
+function Campanhas({ admin, memoria, guardar }) {
   const { chamar } = useBancada();
   const { dados: historico, setDados: setHistorico } = useDados('campanhas', {});
   const { dados: cat } = useDados('catalogoServicos', {});
-  const [filtro, setFiltro] = useState({ tipo: 'sumidos', dias: 45, mes: hojeIso().slice(5, 7) });
-  const [publico, setPublico] = useState(null);
-  const [canal, setCanal] = useState('whatsapp');
-  const [assunto, setAssunto] = useState(MODELOS.sumidos[0]);
-  const [mensagem, setMensagem] = useState(MODELOS.sumidos[1]);
-  const [enviadosW, setEnviadosW] = useState({});
+  const mem = memoria || {};
+  const [filtro, setFiltro] = useState(mem.filtro || { tipo: 'sumidos', dias: 45, mes: hojeIso().slice(5, 7) });
+  const [publico, setPublico] = useState(mem.publico || null);
+  const [canal, setCanal] = useState(mem.canal || 'whatsapp');
+  const [assunto, setAssunto] = useState(mem.assunto ?? MODELOS.sumidos[0]);
+  const [mensagem, setMensagem] = useState(mem.mensagem ?? MODELOS.sumidos[1]);
+  const [enviadosW, setEnviadosW] = useState(mem.enviadosW || {});
   const [resultado, setResultado] = useState('');
   const [erro, setErro] = useState('');
   const [buscando, setBuscando] = useState(false);
+  // guarda na tela de Marketing: trocar de aba não perde quem já recebeu pelo WhatsApp
+  const agora = useRef(null);
+  useEffect(() => { agora.current = { filtro, publico, canal, assunto, mensagem, enviadosW }; });
+  useEffect(() => () => guardar?.(agora.current), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mudarTipo = (tipo) => {
+    if (tipo === filtro.tipo) return;
+    const antes = MODELOS[filtro.tipo] || MODELOS.padrao;
+    const editado = mensagem !== antes[1] || assunto !== antes[0];
     setFiltro({ ...filtro, tipo });
     setPublico(null);
     const m = MODELOS[tipo] || MODELOS.padrao;
+    // texto escrito à mão só é trocado pelo modelo se a pessoa concordar
+    if (editado && !window.confirm('Trocar o texto que você escreveu pelo texto pronto deste público? Cancelar mantém o seu texto.')) return;
     setAssunto(m[0]); setMensagem(m[1]);
   };
   async function buscar() {
     setErro(''); setResultado(''); setBuscando(true);
-    try { setPublico(await chamar('publicoCampanha', { filtro })); setEnviadosW({}); } catch (e) { setErro(e.message); } finally { setBuscando(false); }
+    try {
+      const novo = await chamar('publicoCampanha', { filtro });
+      // mesma lista de novo: quem já recebeu continua marcado
+      const cpfs = new Set((novo?.pessoas || []).map((p) => p.cpf));
+      setEnviadosW((x) => Object.fromEntries(Object.entries(x).filter(([cpf]) => cpfs.has(cpf))));
+      setPublico(novo);
+    } catch (e) { setErro(e.message); } finally { setBuscando(false); }
   }
   const personal = (t, p) => t.replace(/\{nome\}/gi, primeiro(p.nome));
   // quem desmarcou "receber novidades" (aceitaEmail = marketing) não entra na lista do WhatsApp
@@ -315,7 +334,7 @@ function Campanhas({ admin }) {
                             setResultado(`${plural(r.enviados, 'e-mail enviado', 'e-mails enviados')}.${r.faltaram ? ` ${r.faltaram} ${r.faltaram === 1 ? 'ficou' : 'ficaram'} para amanhã (limite diário).` : ''}`);
                             setHistorico(await chamar('campanhas', {}));
                           } catch (e) { setErro(e.message); }
-                        }}>Enviar {publico.comEmail} e-mails</BotaoAcao>
+                        }}>Enviar {plural(publico.comEmail, 'e-mail', 'e-mails')}</BotaoAcao>
                       </div>
                     </>
                   ) : <Aviso tom="info">E-mail em massa é enviado pela administração. Use o WhatsApp.</Aviso>
@@ -379,24 +398,31 @@ function Campanhas({ admin }) {
 function Lembretes() {
   const { chamar } = useBancada();
   const [data, setData] = useState(somarDias(hojeIso(), 1));
-  const { dados, erro, carregando, setDados } = useDados('lembretes', { data });
+  const { dados: dadosT, erro, atual, setDados } = useDados('lembretes', { data });
   const [aviso, setAviso] = useState('');
-  if (carregando && !dados) return <Esqueleto linhas={4} altura={56} />;
-  if (!dados) return <Erro>{erro}</Erro>;
-  const semEnvio = dados.lista.filter((x) => !x.enviado);
+  // ao trocar a data, a lista do outro dia some (antes o botão contava uma lista e enviava para outro dia)
+  const dados = atual ? dadosT : null;
+  const semEnvio = dados ? dados.lista.filter((x) => !x.enviado) : [];
   const comEmail = semEnvio.filter((x) => x.temEmail);
   const dia = `${DIAS_LONGOS[diaSemana(data)].toLowerCase()}, ${dataBR(data)}`;
+  const trocarData = (v) => { if (!v) return; setData(v); setAviso(''); };
   return (
     <Secao titulo="Lembretes da véspera"
-      ajuda={`${dados.automatico ? 'O e-mail da véspera sai sozinho quando a bancada é aberta.' : 'Lembrete automático desligado em Ajustes.'} O WhatsApp é enviado por você, um a um.`}
+      ajuda={`${!dados || dados.automatico ? 'O e-mail da véspera sai sozinho quando a bancada é aberta.' : 'Lembrete automático desligado em Ajustes.'} O WhatsApp é enviado por você, um a um.`}
       acoes={
         <>
-          <label className="mk-data"><span>Horários de</span><input type="date" value={data} onChange={(e) => e.target.value && setData(e.target.value)} /></label>
-          <BotaoAcao className="botao botao--cheio botao--p" disabled={!comEmail.length} acao={async () => {
-            try { const r = await chamar('enviarLembretes', { data }); setDados(r); setAviso(`${plural(r.enviados, 'e-mail enviado', 'e-mails enviados')}.`); } catch (e) { setAviso(e.message); }
-          }}>Enviar {plural(comEmail.length, 'e-mail', 'e-mails')} agora</BotaoAcao>
+          <label className="mk-data"><span>Horários de</span><input type="date" value={data} onChange={(e) => trocarData(e.target.value)} /></label>
+          {/* o erro do envio aparece ao lado do botão (BotaoAcao), em vermelho */}
+          <BotaoAcao className="botao botao--cheio botao--p" disabled={!dados || !comEmail.length} acao={async () => {
+            setAviso('');
+            const r = await chamar('enviarLembretes', { data });
+            setDados(r); setAviso(`${plural(r.enviados, 'e-mail enviado', 'e-mails enviados')}.`);
+          }}>{dados ? `Enviar ${plural(comEmail.length, 'e-mail', 'e-mails')} agora` : 'Enviar e-mails'}</BotaoAcao>
         </>
       }>
+      {!dados && (erro ? <Erro>{erro}</Erro> : <Esqueleto linhas={4} altura={56} />)}
+      {dados && <>
+      <Erro>{erro}</Erro>
       <div className="mk-resumo">
         <Tag tom={dados.automatico ? 'ok' : 'aviso'}>{dados.automatico ? 'Envio automático ligado' : 'Envio automático desligado'}</Tag>
         <span className="b-meta">
@@ -428,6 +454,7 @@ function Lembretes() {
           ))}
         </ul>
       )}
+      </>}
     </Secao>
   );
 }
@@ -441,10 +468,27 @@ function Retornos({ admin }) {
   const { dados, erro, carregando, setDados, recarregar } = useDados('retornos', {});
   const { dados: catalogo } = useDados('catalogoServicos', {});
   const [agendar, setAgendar] = useState(null);
+  // "Chamar": a linha fica uns segundos com "Desfazer" antes de marcar como avisado e sair da lista
+  const [chamados, setChamados] = useState({});
+  const pendentes = useRef({});
+  useEffect(() => () => {
+    // saiu da tela antes do tempo: grava o que estava esperando
+    Object.values(pendentes.current).forEach(({ timer, x }) => { clearTimeout(timer); chamar('marcarRetorno', { atendimentoId: x.atendimentoId, como: 'avisado' }).catch(() => {}); });
+    pendentes.current = {};
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (carregando && !dados) return <Esqueleto linhas={4} altura={64} />;
   if (!dados) return <Erro>{erro}</Erro>;
   const tirar = (x) => setDados((d) => ({ ...d, lista: d.lista.filter((y) => y.atendimentoId !== x.atendimentoId) }));
   const marcar = (x, como) => chamar('marcarRetorno', { atendimentoId: x.atendimentoId, como }).then(() => tirar(x));
+  const soltar = (id) => { delete pendentes.current[id]; setChamados((c) => { const n = { ...c }; delete n[id]; return n; }); };
+  const chamou = (x) => {
+    const id = x.atendimentoId;
+    if (pendentes.current[id]) return;
+    const timer = setTimeout(() => { soltar(id); marcar(x, 'avisado').catch(() => {}); }, 10000);
+    pendentes.current[id] = { timer, x };
+    setChamados((c) => ({ ...c, [id]: true }));
+  };
+  const desfazer = (x) => { clearTimeout(pendentes.current[x.atendimentoId]?.timer); soltar(x.atendimentoId); };
   const hoje = hojeIso();
   const texto = (x) => `Olá, ${primeiro(x.nome)}! Aqui é da Casa Âmbar. Já faz ${plural(Math.max(1, Math.round((new Date(hoje) - new Date(x.ultima)) / 86400000)), 'dia', 'dias')} da sua sessão de ${x.servico}${x.profissional ? ` com ${primeiro(x.profissional)}` : ''}: é um bom momento para o retorno. Quer que a gente reserve um horário?`;
   return (
@@ -467,9 +511,12 @@ function Retornos({ admin }) {
                   <span className="b-meta"><span>{x.servico} em {dataBR(x.ultima)}</span>{x.profissional && <span>com {x.profissional}</span>}<span>retorno em {plural(x.dias, 'dia', 'dias')}</span></span>
                 </div>
                 <div className="b-item__lado b-item__lado--tira">
-                  {x.whatsapp && <a className="botao botao--cheio botao--p com-icone" href={linkWhats(x.whatsapp, texto(x))} target="_blank" rel="noreferrer" onClick={() => marcar(x, 'avisado').catch(() => {})}><IconeWhatsapp tamanho={14} /> Chamar</a>}
+                  {chamados[x.atendimentoId] ? (
+                    <span className="mk-chamado" role="status"><Tag tom="ok">chamado</Tag>
+                      <button type="button" className="botao botao--linha botao--p" onClick={() => desfazer(x)}>Desfazer<span className="b-so-leitor">: {x.nome} continua na lista</span></button></span>
+                  ) : x.whatsapp && <a className="botao botao--cheio botao--p com-icone" href={linkWhats(x.whatsapp, texto(x))} target="_blank" rel="noreferrer" onClick={() => chamou(x)}><IconeWhatsapp tamanho={14} /> Chamar</a>}
                   <button type="button" className="botao botao--linha botao--p" disabled={!catalogo} onClick={() => setAgendar(x)}>Agendar</button>
-                  <BotaoAcao className="botao botao--fantasma botao--p" confirmar={`Tirar ${x.nome} dos retornos?`} acao={() => marcar(x, 'dispensado')}>Dispensar</BotaoAcao>
+                  <BotaoAcao className="botao botao--fantasma botao--p" confirmar={`Tirar ${x.nome} dos retornos?`} acao={() => { desfazer(x); return marcar(x, 'dispensado'); }}>Dispensar</BotaoAcao>
                 </div>
               </li>
             ))}

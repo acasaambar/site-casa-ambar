@@ -137,6 +137,19 @@ export function TrocaProfissional({ tipo, id, aoFechar, aoTerminar }) {
     }
   }
 
+  // desfazer depois da troca: o erro aparece ao lado do botão (BotaoAcao); ocupada/fora do horário pergunta antes
+  async function desfazer() {
+    const pedir = (forcar) => chamar('substituir', { tipo, ref: id, substituto: d.titular, regra, motivo: '', forcar });
+    let r;
+    try { r = await pedir(false); } catch (e) {
+      if (!(e.codigo === 'OCUPADA' || e.codigo === 'FORA_DO_HORARIO')) throw e;
+      if (!window.confirm(`${e.message}\n\nDesfazer mesmo assim?`)) return;
+      r = await pedir(true);
+    }
+    setResultado(r);
+    setMudou(true);
+  }
+
   const fechar = () => (mudou ? aoTerminar?.(resultado) : aoFechar?.());
   const ehAula = tipo === 'aula';
   const titulo = ehAula ? 'Trocar quem dá a aula' : 'Trocar profissional';
@@ -147,7 +160,7 @@ export function TrocaProfissional({ tipo, id, aoFechar, aoTerminar }) {
     <Modal titulo={titulo} rotulo={rotulo} aoFechar={fechar} largo>
       {!d && !erroCarga && <Esqueleto linhas={5} altura={52} />}
       <Erro>{erroCarga}</Erro>
-      {d && resultado && <Resultado r={resultado} titular={d.titular} aoDesfazer={() => enviar(d.titular, { motivo: '' })} />}
+      {d && resultado && <Resultado r={resultado} titular={d.titular} aoDesfazer={desfazer} />}
       {d && resultado && <button type="button" className="botao botao--cheio tr-concluir" onClick={fechar}>Concluir</button>}
       {d && !resultado && (
         <div className="b-form">
@@ -253,6 +266,7 @@ export function AlguemNaoVem({ dia, aoFechar, aoTerminar }) {
   const [erros, setErros] = useState({});
   const [detalhe, setDetalhe] = useState(null); // item aberto na folha completa
   const [bloqueio, setBloqueio] = useState('');
+  const [jaBloqueados, setJaBloqueados] = useState([]); // dias já bloqueados numa tentativa que parou no meio
   const [mudou, setMudou] = useState(false);
 
   // quem trabalha na casa: profissionais de serviço + quem dá aula (grade dos próximos dias)
@@ -263,21 +277,25 @@ export function AlguemNaoVem({ dia, aoFechar, aoTerminar }) {
     return [...s.values()].sort((a, b) => a.localeCompare(b));
   }, [catalogo, semana]);
 
-  async function ver(p = f) {
+  // manter (botão Atualizar): as trocas já feitas continuam na lista, com as mensagens para avisar os clientes
+  async function ver(p = f, manter = false) {
     if (!p.profissional) return;
     setErro('');
     setBuscando(true);
     try {
       const r = await chamar('ausencia', { profissional: p.profissional, data: p.data, dias: p.dias });
-      setLista(r);
+      const jaFeitos = manter && lista ? lista.itens.filter((it) => feitos[it.ref] && !r.itens.some((x) => x.ref === it.ref)) : [];
+      const itens = [...r.itens, ...jaFeitos].sort((a, b) => `${a.data} ${a.hora}`.localeCompare(`${b.data} ${b.hora}`));
+      setLista({ ...r, itens });
       // já deixa escolhida a primeira pessoa livre de cada horário
       const e = {};
       r.itens.forEach((it) => {
         const livre = it.candidatos.find((c) => !c.titular && !c.ocupada && !c.aviso) || it.candidatos.find((c) => !c.titular && !c.ocupada);
-        e[it.ref] = livre ? livre.nome : '';
+        e[it.ref] = (manter && escolhas[it.ref]) || (livre ? livre.nome : '');
       });
       setEscolhas(e);
-      setFeitos({}); setConfirmar({}); setErros({}); setBloqueio('');
+      if (!manter) { setFeitos({}); setBloqueio(''); setJaBloqueados([]); }
+      setConfirmar({}); setErros({});
     } catch (e) {
       setErro(e.message);
     } finally {
@@ -298,17 +316,27 @@ export function AlguemNaoVem({ dia, aoFechar, aoTerminar }) {
     }
   }
 
+  // um dia por vez: se parar no meio, diz quais dias ficaram bloqueados e quais não
   async function bloquear() {
     setErro('');
-    try {
-      for (let i = 0; i < f.dias; i++) {
-        await chamar('salvarFolga', { profissional: lista.profissional, data: somarDias(f.data, i), diaTodo: true, motivo: motivoTexto(f.motivo, f.detalhe) || 'Não vem' });
+    const feitosDias = [...jaBloqueados];
+    for (let i = 0; i < f.dias; i++) {
+      const data = somarDias(f.data, i);
+      if (feitosDias.includes(data)) continue;
+      try {
+        await chamar('salvarFolga', { profissional: lista.profissional, data, diaTodo: true, motivo: motivoTexto(f.motivo, f.detalhe) || 'Não vem' });
+        feitosDias.push(data);
+      } catch (e) {
+        setJaBloqueados(feitosDias);
+        if (feitosDias.length) setMudou(true);
+        const faltam = Array.from({ length: f.dias }, (_, k) => somarDias(f.data, k)).filter((x) => !feitosDias.includes(x)).map(dataCurta);
+        throw new Error(feitosDias.length
+          ? `Bloqueados: ${feitosDias.map(dataCurta).join(', ')}. Não bloqueados: ${faltam.join(', ')} (${e.message}). Tente de novo para bloquear o que falta.`
+          : e.message);
       }
-      setBloqueio(`Agenda de ${primeiro(lista.profissional)} bloqueada ${f.dias === 1 ? 'neste dia' : `por ${f.dias} dias`}: ninguém consegue marcar horário nela.`);
-      setMudou(true);
-    } catch (e) {
-      setErro(e.message);
     }
+    setBloqueio(`Agenda de ${primeiro(lista.profissional)} bloqueada ${f.dias === 1 ? 'neste dia' : `por ${f.dias} dias`}: ninguém consegue marcar horário nela.`);
+    setMudou(true);
   }
 
   if (detalhe) {
@@ -362,7 +390,7 @@ export function AlguemNaoVem({ dia, aoFechar, aoTerminar }) {
             <div className="tr-ausencia__topo">
               <h3>{lista.itens.length === 0 ? `${lista.profissional} não tem aula nem atendimento ${f.dias === 1 ? 'neste dia' : 'nesses dias'}.`
                 : <>{plural(lista.itens.length, 'horário', 'horários')} de {lista.profissional}{pendentes && pendentes < lista.itens.length ? <Tag tom="aviso">{pendentes} sem troca</Tag> : null}</>}</h3>
-              <button type="button" className="botao botao--fantasma botao--p" onClick={() => ver()}>Atualizar</button>
+              <button type="button" className="botao botao--fantasma botao--p" disabled={buscando} onClick={() => ver(f, true)}>{buscando ? 'Atualizando…' : 'Atualizar'}</button>
             </div>
             <ul className="tr-itens">
               {lista.itens.map((it) => {
@@ -426,7 +454,9 @@ export function PedirSubstituicao({ dia, item, aoFechar, aoEnviar }) {
   const [f, setF] = useState({ data: dia && dia >= hojeIso() ? dia : hojeIso(), diaTodo: true, de: '08:00', ate: '12:00', dias: 1, motivo: '' });
   const [erro, setErro] = useState('');
   const [enviado, setEnviado] = useState(null);
+  const [tocou, setTocou] = useState(false); // o campo do motivo só fica vermelho depois de a pessoa passar por ele
   const campo = (k, num) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: num ? Number(e.target.value) : e.target.value }) });
+  const horaErrada = !item && !f.diaTodo && (!f.de || !f.ate || f.de >= f.ate);
 
   async function enviar() {
     setErro('');
@@ -466,18 +496,20 @@ export function PedirSubstituicao({ dia, item, aoFechar, aoEnviar }) {
             {!f.diaTodo && (
               <div className="b-linha2">
                 <label className="b-campo"><span className="rotulo">Das</span><input type="time" step={900} {...campo('de')} /></label>
-                <label className="b-campo"><span className="rotulo">Até</span><input type="time" step={900} {...campo('ate')} /></label>
+                <label className="b-campo"><span className="rotulo">Até</span><input type="time" step={900} {...campo('ate')} aria-invalid={horaErrada || undefined} aria-describedby={horaErrada ? 'pedir-hora-erro' : undefined} /></label>
               </div>
             )}
+            {horaErrada && <span className="erro" id="pedir-hora-erro" role="alert">O fim precisa ser depois do início.</span>}
           </Passo>
         )}
         <Passo n={item ? 1 : 2} titulo="Motivo">
           <label className="b-campo"><span className="ag-vh">Motivo</span>
-            <input {...campo('motivo')} maxLength={120} placeholder="Ex.: consulta médica, viagem, curso" required aria-invalid={!f.motivo.trim()} aria-label="Motivo" /></label>
+            <input {...campo('motivo')} maxLength={120} placeholder="Ex.: consulta médica, viagem, curso" required aria-invalid={(tocou && !f.motivo.trim()) || undefined} onBlur={() => setTocou(true)} aria-label="Motivo" /></label>
+          {tocou && !f.motivo.trim() && <span className="erro" role="alert">Conte o motivo para a recepção.</span>}
         </Passo>
         <Aviso tom="info">Seus horários continuam com você até a recepção confirmar a troca.</Aviso>
         <Erro>{erro}</Erro>
-        <BotaoAcao className="botao botao--cheio" disabled={!f.motivo.trim()} acao={enviar}>{f.motivo.trim() ? 'Enviar pedido' : 'Conte o motivo'}</BotaoAcao>
+        <BotaoAcao className="botao botao--cheio" disabled={!f.motivo.trim() || horaErrada} acao={enviar}>{!f.motivo.trim() ? 'Conte o motivo' : horaErrada ? 'Confira o horário' : 'Enviar pedido'}</BotaoAcao>
       </div>
     </Modal>
   );
@@ -501,11 +533,17 @@ export function PainelTrocas({ dia, aoMudar }) {
   const [resolver, setResolver] = useState(null);
   const [recusar, setRecusar] = useState(null); // { id, resposta }
   const [pedir, setPedir] = useState(false);
-  const [aviso, setAviso] = useState('');
   const atualizar = () => { recarregar(); aoMudar?.(); };
 
   if (carregando && !dados) return <Carregando />;
-  if (!dados) return <Erro>{erro}</Erro>;
+  if (!dados) {
+    return (
+      <div className="tr-painel">
+        <Erro>{erro || 'Não deu para abrir as trocas.'}</Erro>
+        <button type="button" className="botao botao--linha botao--p" onClick={recarregar}>Tentar de novo</button>
+      </div>
+    );
+  }
   const hoje = hojeIso();
   const cubro = balcao ? [] : dados.historico.filter((s) => s.status === 'feita' && ehDela(s.substituto, membro) && s.data >= hoje).reverse();
   const historico = balcao ? dados.historico : dados.historico.filter((s) => !cubro.includes(s));
@@ -513,7 +551,6 @@ export function PainelTrocas({ dia, aoMudar }) {
   return (
     <div className="tr-painel">
       <Erro>{erro}</Erro>
-      {aviso && <Aviso tom="alerta">{aviso}</Aviso>}
       {!balcao && (
         <Aviso tom="info" acao={<button type="button" className="botao botao--cheio botao--p" onClick={() => setPedir(true)}>Pedir substituição</button>}>
           Não vai poder atender ou dar aula? A recepção escolhe quem cobre e avisa os clientes.
@@ -542,10 +579,7 @@ export function PainelTrocas({ dia, aoMudar }) {
                       <button type="button" className="botao botao--fantasma botao--p ag-perigo" onClick={() => setRecusar({ id: p.id, resposta: '' })}>Recusar</button>
                     </>
                   ) : (
-                    <BotaoAcao className="botao botao--fantasma botao--p ag-perigo" confirmar="Cancelar este pedido? O horário continua com você." acao={async () => {
-                      setAviso('');
-                      try { await chamar('cancelarPedido', { id: p.id }); atualizar(); } catch (e) { setAviso(e.message); }
-                    }}>Cancelar pedido</BotaoAcao>
+                    <BotaoAcao className="botao botao--fantasma botao--p ag-perigo" confirmar="Cancelar este pedido? O horário continua com você." acao={async () => { await chamar('cancelarPedido', { id: p.id }); atualizar(); }}>Cancelar pedido</BotaoAcao>
                   )}
                 </div>
                 {recusar?.id === p.id && (
@@ -553,10 +587,7 @@ export function PainelTrocas({ dia, aoMudar }) {
                     <label className="b-campo"><span className="rotulo">Resposta para {primeiro(p.titular)} (opcional)</span>
                       <input value={recusar.resposta} onChange={(e) => setRecusar({ ...recusar, resposta: e.target.value })} maxLength={200} placeholder="Ex.: não temos quem cubra, vamos remarcar" autoFocus /></label>
                     <div className="b-botoes">
-                      <BotaoAcao className="botao botao--linha botao--p botao--perigo" acao={async () => {
-                        setAviso('');
-                        try { await chamar('cancelarPedido', { id: p.id, resposta: recusar.resposta }); setRecusar(null); atualizar(); } catch (e) { setAviso(e.message); }
-                      }}>Recusar pedido</BotaoAcao>
+                      <BotaoAcao className="botao botao--linha botao--p botao--perigo" acao={async () => { await chamar('cancelarPedido', { id: p.id, resposta: recusar.resposta }); setRecusar(null); atualizar(); }}>Recusar pedido</BotaoAcao>
                       <button type="button" className="botao botao--fantasma botao--p" onClick={() => setRecusar(null)}>Voltar</button>
                     </div>
                   </div>

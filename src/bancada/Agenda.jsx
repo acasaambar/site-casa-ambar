@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useBancada, pode } from './sessao.jsx';
 import './css/agenda.css';
 import { useDados, preCarregar, segundaDe, Alertas, useAtualizarSozinho, useEsquecerPedidoDaRota, useFazServicos, CamposPagamento, PAGAMENTO_INICIAL, faltaPagamento, Carregando, Esqueleto, Erro, Cabecalho, Tag, Modal, BuscaAluno, BotaoAcao, Vazio, Aviso, Ajuda, Segmento, MenuMais, STATUS_RESERVA, hora, hojeIso, somarDias, diaSemana,
@@ -9,12 +9,14 @@ import { iniciais, useCelular, mesMais, tituloMes } from './agendaUtil.js';
 import { MesCelular } from './AgendaCelular.jsx';
 import { IconeWhatsapp } from '../components/Marca.jsx';
 import { comNumeros } from '../components/Num.jsx';
+import { rolagemSuave } from '../lib/movimento.js';
 import { AgendaServicos, AgendaSemana } from './Servicos.jsx';
 import { TrocaProfissional, AlguemNaoVem, PedirSubstituicao, PainelTrocas } from './Trocas.jsx';
 
 export default function Agenda() {
   const { membro, chamar, token } = useBancada();
   const local = useLocation();
+  const nav = useNavigate();
   // lembra o dia escolhido por 2 horas (sair para Clientes ou Comanda e voltar não leva de volta para hoje)
   const [dia, setDiaBruto] = useState(() => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(local.state?.dia || '')) return local.state.dia;
@@ -37,9 +39,23 @@ export default function Agenda() {
   const [agendar, setAgendar] = useState(null);
   const [receber, setReceber] = useState(null); // aula reservada para pagar depois
   const [ficha, setFicha] = useState(null);
-  const [aviso, setAviso] = useState('');
-  const [vistaEscolhida, setVista] = useState(local.state?.abrir || local.state?.vista === 'aulas' ? 'aulas' : local.state?.vista === 'trocas' ? 'trocas'
-    : local.state?.vista === 'semana' ? 'semana' : local.state?.vista === 'mes' ? 'mes' : local.state?.novoServico || local.state?.espera || local.state?.vista === 'dia' ? 'dia' : null);
+  // presença: reservas com pedido a caminho (um toque de cada vez por linha) e erro de cada linha
+  const [emEnvio, setEmEnvio] = useState({});
+  const emEnvioRef = useRef({});
+  const [errosRes, setErrosRes] = useState({});
+  // a vista (Dia, Semana, Aulas…) também sobrevive ao F5 (como o dia); pedido de outra tela vem primeiro
+  const [vistaEscolhida, setVistaBruta] = useState(() => {
+    const st = local.state || {};
+    if (st.abrir || st.vista === 'aulas') return 'aulas';
+    if (['trocas', 'semana', 'mes'].includes(st.vista)) return st.vista;
+    if (st.novoServico || st.espera || st.vista === 'dia' || st.atendimento) return 'dia';
+    try { const v = sessionStorage.getItem('ambar_agenda_vista'); if (['dia', 'semana', 'mes', 'aulas', 'trocas'].includes(v)) return v; } catch { /* sem armazenamento */ }
+    return null;
+  });
+  const setVista = (v) => {
+    setVistaBruta(v);
+    try { sessionStorage.setItem('ambar_agenda_vista', v); } catch { /* sem armazenamento */ }
+  };
   // "lista de espera" da tela Hoje abre a folha da lista (uma vez só)
   const [abrirEspera] = useState(!!local.state?.espera);
   const [esperaAula, setEsperaAula] = useState(null); // aula em que vai pôr alguém na lista de espera
@@ -50,6 +66,22 @@ export default function Agenda() {
   const [naoVem, setNaoVem] = useState(false);
   const [pedir, setPedir] = useState(null); // {} = período; { item } = um horário
   const [slot, setSlot] = useState(null); // lugar na barra onde a agenda do dia/semana põe os botões dela
+  // atendimento pedido por outra tela (busca Ctrl+K): a Agenda do dia abre o detalhe dele assim que o dia carregar
+  const [abrirAtendimento, setAbrirAtendimento] = useState(() => local.state?.atendimento || '');
+  const atendimentoAberto = () => {
+    setAbrirAtendimento('');
+    if (local.state?.atendimento) { const { atendimento: _a, ...st } = local.state; nav(local.pathname, { replace: true, state: st }); }
+  };
+  // já na Agenda e outra tela pede um dia, uma aula ou um atendimento (sino, busca): a Agenda acompanha
+  const primeiraRota = useRef(true);
+  useEffect(() => {
+    if (primeiraRota.current) { primeiraRota.current = false; return; }
+    const st = local.state || {};
+    if (/^\d{4}-\d{2}-\d{2}$/.test(st.dia || '')) setDia(st.dia);
+    if (st.abrir) { setFiltro('Todas'); setAbertas({ [st.abrir]: true }); setVista('aulas'); }
+    else if (st.atendimento) setVista('dia');
+    if (st.atendimento) setAbrirAtendimento(st.atendimento);
+  }, [local.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A semana inteira vem numa ida só ao servidor (aulas, atendimentos, folgas e turnos):
   // trocar de dia dentro da semana é na hora, e a semana anterior e a seguinte já ficam prontas.
@@ -128,27 +160,30 @@ export default function Agenda() {
     if (atualAgora) setAbertas({ [atualAgora.id]: true });
   }, [dados]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // presença marca na hora (o servidor confirma por trás; se recusar, volta como estava e avisa)
+  // presença marca na hora (o servidor confirma por trás; se recusar, volta como estava e avisa ao lado da pessoa)
+  // enquanto o pedido de uma linha não volta, outro toque nela é ignorado (dois pedidos podiam chegar fora de ordem)
   const marcarNaTela = (id, status) => setDados((s) => s && ({ ...s, aulas: s.aulas.map((a) => ({ ...a, reservas: a.reservas.map((x) => (x.id === id ? { ...x, status } : x)) })) }));
+  const ocupar = (id, sim) => { emEnvioRef.current = { ...emEnvioRef.current, [id]: sim }; setEmEnvio(emEnvioRef.current); };
   async function presenca(r, status) {
-    setAviso('');
+    if (emEnvioRef.current[r.id]) return;
+    ocupar(r.id, true);
+    setErrosRes((x) => ({ ...x, [r.id]: '' }));
     marcarNaTela(r.id, status);
     try {
       await chamar('presenca', { reservaId: r.id, status });
     } catch (e) {
       marcarNaTela(r.id, r.status);
-      setAviso(`${r.nome}: ${e.message}`);
+      setErrosRes((x) => ({ ...x, [r.id]: e.message }));
+      setTimeout(() => document.getElementById('res-' + r.id)?.scrollIntoView({ behavior: rolagemSuave(), block: 'nearest' }), 30);
+    } finally {
+      ocupar(r.id, false);
     }
   }
 
+  // o erro aparece ao lado do botão Cancelar (BotaoAcao)
   async function cancelar(r) {
-    setAviso('');
-    try {
-      await chamar('cancelarReserva', { reservaId: r.id });
-      recarregar();
-    } catch (e) {
-      setAviso(e.message);
-    }
+    await chamar('cancelarReserva', { reservaId: r.id });
+    recarregar();
   }
 
   const anda = vista === 'semana' ? 7 : 1;
@@ -158,6 +193,12 @@ export default function Agenda() {
   const tituloCel = vista === 'mes' ? tituloMes(dia)
     : vista === 'semana' ? (() => { const fim = somarDias(inicioSemana, 6); return `${Number(inicioSemana.slice(8))} ${MESES[Number(inicioSemana.slice(5, 7)) - 1]} – ${Number(fim.slice(8))} ${MESES[Number(fim.slice(5, 7)) - 1]}`; })()
       : `${DIAS_LONGOS[diaSemana(dia)]}, ${Number(dia.slice(8))} de ${MESES_LONGOS[Number(dia.slice(5, 7)) - 1]}`;
+  // o foco estava na faixa dos dias: vai junto para o dia novo (roving tabindex)
+  const tiraRef = useRef(null);
+  useEffect(() => {
+    const el = tiraRef.current;
+    if (el && el.contains(document.activeElement)) el.querySelector('[aria-selected="true"]')?.focus();
+  }, [dia]);
   // ← e → trocam de dia (de semana, na Semana) no computador, fora de campos e janelas
   useEffect(() => {
     const tecla = (e) => {
@@ -172,9 +213,10 @@ export default function Agenda() {
     document.addEventListener('keydown', tecla);
     return () => document.removeEventListener('keydown', tecla);
   }); // eslint-disable-line react-hooks/exhaustive-deps
-  const faixaDias = vista !== 'semana' && vista !== 'mes' && vista !== 'trocas' && <div className="b-tira ag-tira" role="tablist" aria-label="Dias da semana">
+  // faixa dos dias como abas: só o dia escolhido entra no Tab; ← → trocam de dia (efeito acima) e o foco acompanha
+  const faixaDias = vista !== 'semana' && vista !== 'mes' && vista !== 'trocas' && <div className="b-tira ag-tira" role="tablist" aria-label="Dias da semana" ref={tiraRef}>
         {tira.map((d) => (
-          <button key={d} type="button" role="tab" aria-selected={d === dia} onClick={() => setDia(d)} className={d === hojeIso() ? 'hoje' : ''}>
+          <button key={d} type="button" role="tab" aria-selected={d === dia} tabIndex={d === dia ? 0 : -1} aria-current={d === hojeIso() ? 'date' : undefined} onClick={() => setDia(d)} className={d === hojeIso() ? 'hoje' : ''}>
             <span className="b-so-leitor">{DIAS_LONGOS[diaSemana(d)]}, {Number(d.slice(8))}{porDia[d] ? ` · ${plural(porDia[d], 'atendimento', 'atendimentos')}` : ''}</span>
             <span aria-hidden="true">{DIAS[diaSemana(d)]}</span>
             <strong aria-hidden="true">{Number(d.slice(8))}</strong>
@@ -222,7 +264,7 @@ export default function Agenda() {
         {vista === 'aulas' && (equipeBalcao || modalidades.size > 1) && (
           <div className="b-filtros">
             {['Todas', 'Yoga', 'Pilates'].map((f) => (
-              <button key={f} type="button" className={`b-chip${filtro === f ? ' b-chip--ativo' : ''}`} onClick={() => setFiltro(f)}>{f}</button>
+              <button key={f} type="button" className={`b-chip${filtro === f ? ' b-chip--ativo' : ''}`} aria-pressed={filtro === f} onClick={() => setFiltro(f)}>{f}</button>
             ))}
           </div>
         )}
@@ -240,16 +282,16 @@ export default function Agenda() {
 
       {vista === 'dia' && (
         <AgendaServicos dia={dia} dados={doDia} erro={erro} recarregar={recarregar} aplicar={aplicar} slot={slot} aoNaoVem={equipeBalcao ? () => setNaoVem(true) : null}
-          abrirNovo={abrirNovoServico} abrirEspera={abrirEspera} celular={celular} pessoa={pessoa} aoEscolherPessoa={setPessoa} aulas={dados || []} aoAbrirAula={(a) => {
+          abrirNovo={abrirNovoServico} abrirEspera={abrirEspera} abrirAtendimento={abrirAtendimento} aoAbrirAtendimento={atendimentoAberto} celular={celular} pessoa={pessoa} aoEscolherPessoa={setPessoa} aulas={dados || []} aoAbrirAula={(a) => {
             setFiltro('Todas');
             setAbertas({ [a.id]: true });
             setVista('aulas');
-            setTimeout(() => document.getElementById('aula-' + a.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+            setTimeout(() => document.getElementById('aula-' + a.id)?.scrollIntoView({ behavior: rolagemSuave(), block: 'start' }), 50);
           }} />
       )}
       {vista === 'aulas' && (<>
 
-      <Erro>{erro || aviso}</Erro>
+      <Erro>{erro}</Erro>
       {!dados && !erro && <Esqueleto linhas={5} altura={64} />}
       {dados && aulas.length === 0 && (
         <Vazio titulo="Sem aulas neste dia" acao={pode(membro, 'admin') ? <Link className="botao botao--linha botao--p" to="/bancada/grade">Ver a grade de aulas</Link> : null}>
@@ -288,7 +330,7 @@ export default function Agenda() {
                     {a.reservas.map((r) => {
                       const st = STATUS_RESERVA[r.status] || [r.status, 'neutro'];
                       return (
-                        <li key={r.id} className={`ag-res__item ag-res--${r.status}`}>
+                        <li key={r.id} id={'res-' + r.id} className={`ag-res__item ag-res--${r.status}`} aria-busy={emEnvio[r.id] || undefined}>
                           {a.modalidade === 'Yoga' ? (
                             <span className="ag-res__tapete" title="Tapete">{r.tapete || '–'}</span>
                           ) : (
@@ -309,16 +351,17 @@ export default function Agenda() {
                           </div>
                           {r.status !== 'pendente' && (
                             <div className="ag-pres" role="group" aria-label={`Presença de ${r.nome}`}>
-                              <button type="button" className={`ag-pres__botao${r.status === 'check-in' ? ' ag-pres__botao--sim' : ''}`}
+                              <button type="button" disabled={!!emEnvio[r.id]} className={`ag-pres__botao${r.status === 'check-in' ? ' ag-pres__botao--sim' : ''}`}
                                 onClick={() => presenca(r, r.status === 'check-in' ? 'reservado' : 'check-in')} aria-pressed={r.status === 'check-in'}>
                                 <span aria-hidden="true">✓</span> Presente
                               </button>
-                              <button type="button" className={`ag-pres__botao ag-pres__botao--falta${r.status === 'falta' ? ' ag-pres__botao--sim' : ''}`}
+                              <button type="button" disabled={!!emEnvio[r.id]} className={`ag-pres__botao ag-pres__botao--falta${r.status === 'falta' ? ' ag-pres__botao--sim' : ''}`}
                                 onClick={() => presenca(r, r.status === 'falta' ? 'reservado' : 'falta')} aria-pressed={r.status === 'falta'}>
                                 <span aria-hidden="true">×</span> Faltou
                               </button>
                             </div>
                           )}
+                          {errosRes[r.id] && <p className="erro ag-res__erro" role="alert">Não marcou: {errosRes[r.id]}</p>}
                           <div className="ag-res__mais">
                             {equipeBalcao && r.aPagar && (
                               <button type="button" className="botao botao--cheio botao--p" onClick={() => setReceber({ reserva: r, aula: a })}>Receber</button>
@@ -399,6 +442,12 @@ function EsperaDaAula({ aula, aoAgendar, aoPor, aoMudar }) {
   const temVaga = aula.ocupadosQtd < aula.capacidade;
   const quando = `${DIAS_LONGOS[diaSemana(aula.data)].toLowerCase()}, ${aula.data.slice(8)}/${aula.data.slice(5, 7)}`;
   const mudar = async (x, status) => { await chamar('atualizarEspera', { id: x.id, status }); aoMudar(); };
+  const [erroAviso, setErroAviso] = useState({}); // "Avisar" abriu o WhatsApp, mas não marcou "aviso enviado"
+  const marcarAvisado = (x) => {
+    if (x.status === 'avisado') return;
+    setErroAviso((e) => ({ ...e, [x.id]: '' }));
+    mudar(x, 'avisado').catch((e) => setErroAviso((m) => ({ ...m, [x.id]: e.message || 'Não deu para marcar como avisado.' })));
+  };
   return (
     <section className="ag-espera">
       <header className="ag-espera__topo">
@@ -417,11 +466,12 @@ function EsperaDaAula({ aula, aoAgendar, aoPor, aoMudar }) {
               <span className="ag-esp__acoes">
                 {x.whatsapp && (
                   <a className="botao botao--linha botao--p com-icone" href={linkWhats(x.whatsapp, `Olá, ${primeiro(x.nome)}! Abriu uma vaga na aula de ${aula.modalidade} de ${quando} às ${hora(aula.hora)}, com ${aula.professor}. Quer que a gente reserve para você?`)}
-                    target="_blank" rel="noreferrer" onClick={() => x.status !== 'avisado' && mudar(x, 'avisado').catch(() => {})}><IconeWhatsapp tamanho={15} /> Avisar</a>
+                    target="_blank" rel="noreferrer" onClick={() => marcarAvisado(x)}><IconeWhatsapp tamanho={15} /> Avisar</a>
                 )}
                 {temVaga && <button type="button" className="botao botao--cheio botao--p" onClick={() => aoAgendar(x)}>Agendar</button>}
                 <BotaoAcao className="botao botao--fantasma botao--p ag-perigo" confirmar={`Tirar ${x.nome} da lista de espera?`} acao={() => mudar(x, 'desistiu')}>Tirar</BotaoAcao>
               </span>
+              {erroAviso[x.id] && <span className="erro ag-esp__erro" role="alert">WhatsApp aberto, mas não marcou “aviso enviado”: {erroAviso[x.id]}</span>}
             </li>
           ))}
         </ol>
@@ -433,15 +483,21 @@ function EsperaDaAula({ aula, aoAgendar, aoPor, aoMudar }) {
 function EntrarEsperaAula({ aula, aoFechar, aoSalvar }) {
   const { chamar } = useBancada();
   const [erro, setErro] = useState('');
+  const [pondo, setPondo] = useState(null); // quem está entrando na lista (espera o servidor)
   const excluir = [...aula.reservas.map((r) => r.cpf), ...(aula.espera || []).map((x) => x.cpf)].filter(Boolean);
   return (
     <Modal rotulo={`${aula.modalidade} · ${hora(aula.hora)} · ${aula.professor}`} titulo="Lista de espera" aoFechar={aoFechar}>
       <div className="b-form">
         <Passo titulo="Quem entra na lista" ajuda="Quando alguém cancelar, quem está na lista recebe e-mail na hora, e a vaga aparece na aula para a recepção avisar pelo WhatsApp.">
-          <BuscaAluno autoFocus excluir={excluir} motivoExcluir="já está na aula ou na lista" aoEscolher={async (a) => {
-            setErro('');
-            try { await chamar('entrarEspera', { tipo: 'aula', aulaId: aula.id, cpf: a.cpf }); aoSalvar(); } catch (e) { setErro(e.message); }
-          }} />
+          {pondo ? (
+            <p className="b-suave ag-pondo" role="status" aria-live="polite"><span aria-hidden="true">…</span> Pondo {pondo} na lista. Aguarde.</p>
+          ) : (
+            <BuscaAluno autoFocus excluir={excluir} motivoExcluir="já está na aula ou na lista" aoEscolher={async (a) => {
+              setErro('');
+              setPondo(a.nome);
+              try { await chamar('entrarEspera', { tipo: 'aula', aulaId: aula.id, cpf: a.cpf }); aoSalvar(); } catch (e) { setErro(e.message); setPondo(null); }
+            }} />
+          )}
         </Passo>
         <Erro>{erro}</Erro>
       </div>
@@ -601,7 +657,7 @@ export function FichaModal({ reservaId, cpf, nome, aoFechar }) {
   return (
     <Modal rotulo="Ficha de saúde" titulo={dados?.nome || nome} aoFechar={aoFechar} largo>
       <Erro>{erro}</Erro>
-      {carregando && <Carregando />}
+      {carregando && !dados && <Carregando />}
       {dados && !f && <Vazio titulo="Ficha não preenchida">A ficha é preenchida na Área do aluno → Ficha de saúde. Peça para preencher antes da aula.</Vazio>}
       {f && <FichaConteudo f={f} />}
     </Modal>
@@ -634,10 +690,13 @@ export function FichaConteudo({ f }) {
       </div>
       <div className="b-ficha__emergencia">
         <span className="rotulo">Contato de emergência</span>
-        <p>
-          <strong>{f.emergencia_nome}</strong> {f.emergencia_parentesco && `(${f.emergencia_parentesco})`} ·{' '}
-          <a href={`tel:${f.emergencia_telefone}`}>{telFmt(f.emergencia_telefone)}</a>
-        </p>
+        {f.emergencia_nome || f.emergencia_telefone ? (
+          <p>
+            {f.emergencia_nome && <strong>{f.emergencia_nome}</strong>} {f.emergencia_parentesco && `(${f.emergencia_parentesco})`}
+            {f.emergencia_nome && f.emergencia_telefone ? ' · ' : ''}
+            {f.emergencia_telefone && <a href={`tel:${String(f.emergencia_telefone).replace(/[^\d+]/g, '')}`}>{telFmt(f.emergencia_telefone)}</a>}
+          </p>
+        ) : <p className="b-suave">Não informado.</p>}
         {f.plano_saude && <p className="b-suave">Plano de saúde: {f.plano_saude}</p>}
       </div>
       {/* assinatura da ficha (dez/2026): ficha antiga sem assinatura é assinada pela pessoa na próxima reserva ou plano pelo site */}

@@ -47,21 +47,36 @@ export function resumoHorario(p) {
   return grupos.map((g) => `${CURTO[g.ini]}${g.fim !== g.ini ? ` a ${CURTO[g.fim]}` : ''} ${g.txt}`).join(' · ');
 }
 
+// o que está errado num turno: início depois do fim, ou um turno por cima de outro
+function erroDoTurno(turnos, i) {
+  const [a, b] = turnos[i];
+  if (!a || !b) return 'escolha o início e o fim';
+  if (a >= b) return 'o início precisa ser antes do fim';
+  const outro = turnos.findIndex((t, k) => k !== i && t[0] && t[1] && a < t[1] && t[0] < b);
+  if (outro >= 0 && outro < i) return `bate com o turno ${outro + 1}`;
+  return '';
+}
+
 function Turnos({ turnos, aoMudar, rotulo }) {
   const mudar = (i, j, v) => aoMudar(turnos.map((t, k) => (k === i ? (j ? [t[0], v] : [v, t[1]]) : t)));
+  const erros = turnos.map((_, i) => erroDoTurno(turnos, i));
+  const idErro = (i) => `hr-erro-${String(rotulo).replace(/\W+/g, '-')}-${i}`;
   return (
     <div className="hr-turnos">
       {turnos.map((t, i) => (
         <span key={i} className="hr-turno">
-          <input type="time" step="900" value={t[0]} aria-label={`${rotulo}: início do turno ${i + 1}`} onChange={(e) => mudar(i, 0, e.target.value)} />
+          <input type="time" step="900" value={t[0]} aria-label={`${rotulo}: início do turno ${i + 1}`} onChange={(e) => mudar(i, 0, e.target.value)}
+            aria-invalid={erros[i] ? true : undefined} aria-describedby={erros[i] ? idErro(i) : undefined} />
           <span aria-hidden="true">às</span>
-          <input type="time" step="900" value={t[1]} aria-label={`${rotulo}: fim do turno ${i + 1}`} onChange={(e) => mudar(i, 1, e.target.value)} />
+          <input type="time" step="900" value={t[1]} aria-label={`${rotulo}: fim do turno ${i + 1}`} onChange={(e) => mudar(i, 1, e.target.value)}
+            aria-invalid={erros[i] ? true : undefined} aria-describedby={erros[i] ? idErro(i) : undefined} />
           {turnos.length > 1 && <button type="button" className="hr-tirar" aria-label={`Tirar o turno ${i + 1}`} onClick={() => aoMudar(turnos.filter((_, k) => k !== i))}>×</button>}
         </span>
       ))}
       {turnos.length < 3 && (
         <button type="button" className="hr-mais" onClick={() => aoMudar(maisUmTurno(turnos))}>+ turno</button>
       )}
+      {erros.map((e, i) => e && <span key={i} id={idErro(i)} className="erro hr-erro" role="alert">{turnos.length > 1 ? `Turno ${i + 1}: ` : ''}{e}.</span>)}
     </div>
   );
 }
@@ -76,6 +91,9 @@ export function HorarioSemanal({ valor, aoMudar }) {
   const copiar = () => {
     const base = valor[1];
     if (!base) return;
+    // terça a sexta já com outro horário: confirma antes de trocar
+    const diferentes = [2, 3, 4, 5].filter((d) => JSON.stringify(valor[d] || null) !== JSON.stringify(base));
+    if (diferentes.length && !window.confirm(`Trocar o horário de ${diferentes.map((d) => DIAS_LONGOS[d].toLowerCase()).join(', ')} pelo de segunda?`)) return;
     aoMudar({ ...valor, ...Object.fromEntries([2, 3, 4, 5].map((d) => [d, base])) });
   };
   return (

@@ -60,7 +60,7 @@ export function LinhasDePagamento({ linhas, aoMudar, total, formas = METODOS, mi
           <select className="cm-pagar__metodo" value={l.metodo} onChange={(e) => mudar(i, { metodo: e.target.value })} aria-label={linhas.length > 1 ? `Forma ${i + 1}` : 'Forma'}>
             {formas.map((m) => <option key={m}>{m}</option>)}
           </select>
-          <input className="cm-pagar__valor" inputMode="decimal" value={l.valor} placeholder={total == null && i === linhas.length - 1 ? 'o que sobrar' : ''} onChange={(e) => mudar(i, { valor: e.target.value.replace(/[^\d,.]/g, '') })} aria-label={linhas.length > 1 ? `Valor da forma ${i + 1}` : 'Valor'} />
+          <input className="cm-pagar__valor" inputMode="decimal" value={l.valor} name={`valor-forma-${i + 1}`} autoComplete="off" placeholder={total == null && i === linhas.length - 1 ? 'o que sobrar…' : ''} onChange={(e) => mudar(i, { valor: e.target.value.replace(/[^\d,.]/g, '') })} aria-label={linhas.length > 1 ? `Valor da forma ${i + 1}` : 'Valor'} />
           {/Cartão de crédito|Link/.test(l.metodo) && (
             <select className="cm-pagar__extra cm-pagar__parcelas" value={l.parcelas} onChange={(e) => mudar(i, { parcelas: Number(e.target.value) })} aria-label="Parcelas">
               {Array.from({ length: 12 }, (_, k) => <option key={k + 1} value={k + 1}>{k + 1}x</option>)}
@@ -106,18 +106,21 @@ export function CamposPagamento({ metodos, p, aoMudar, rotulo = 'Recebido por', 
   const { chamar } = useBancada();
   const [conferido, setConferido] = useState(null);
   const [erro, setErro] = useState('');
+  const [conferindo, setConferindo] = useState(false);
   const vale = p.metodo === 'Vale-presente';
   const formas = metodos.includes('Vale-presente') ? metodos : [...metodos, 'Vale-presente'];
   const formasResto = metodos.filter((m) => m !== 'Vale-presente' && m !== 'Cortesia' && m !== 'Permuta');
   const semCaixa = p.metodo === 'Cortesia' || p.metodo === 'Permuta';
   const mudar = (mud) => { aoMudar({ ...p, ...mud }); if ('codigo' in mud || 'metodo' in mud) { setConferido(null); setErro(''); } };
   async function conferir() {
+    if (conferindo) return;
     setErro('');
+    setConferindo(true);
     try {
       const r = await chamar('simularPreco', { planoId: itemId, cpf, codigo: p.codigo, data });
       if (!r.vale) { setConferido(null); setErro('Este código é de um cupom, não de um vale-presente.'); return; }
       setConferido(r);
-    } catch (e) { setConferido(null); setErro(e.message); }
+    } catch (e) { setConferido(null); setErro(e.message); } finally { setConferindo(false); }
   }
   const cobreTudo = conferido && conferido.valorFinal <= 0.009;
   if (p.formas) {
@@ -145,7 +148,7 @@ export function CamposPagamento({ metodos, p, aoMudar, rotulo = 'Recebido por', 
           <span className="rotulo">Código do vale-presente</span>
           <span className="codigo__linha">
             <input value={p.codigo} onChange={(e) => mudar({ codigo: e.target.value.toUpperCase() })} placeholder="AMBAR-XXXX-XXXX" autoCapitalize="characters" spellCheck={false} />
-            {itemId && <button type="button" className="botao botao--linha botao--p" disabled={!p.codigo.trim()} onClick={conferir}>Conferir</button>}
+            {itemId && <button type="button" className="botao botao--linha botao--p" disabled={!p.codigo.trim() || conferindo} aria-busy={conferindo || undefined} onClick={conferir}>{conferindo ? 'Conferindo…' : 'Conferir'}</button>}
           </span>
         </label>
       )}
@@ -639,13 +642,35 @@ export function useCamada(raiz, { ativo = true, foco, ehTopo = () => true } = {}
 const folhasAbertas = [];
 const PRIMEIRO_CAMPO = '.b-modal__corpo input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([disabled]), .b-modal__corpo select:not([disabled]), .b-modal__corpo textarea:not([disabled])';
 
+// tela de toque (celular/iPad): o teclado não deve subir sozinho ao abrir uma folha
+export const ehToque = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+
+// o formulário mudou desde que abriu? (para o Modal perguntar antes de fechar e descartar)
+export function useMudou(valor) {
+  const ini = useRef(null);
+  const agora = JSON.stringify(valor ?? null);
+  if (ini.current === null) ini.current = agora;
+  return agora !== ini.current;
+}
+
+const PERGUNTA_DESCARTAR = 'Fechar e descartar o que foi digitado?';
+
 // Folha lateral (no celular, de baixo para cima). role=dialog na caixa: foco inicial no primeiro campo (ou na própria folha),
 // Tab preso dentro, Esc fecha só a de cima e o foco volta para o botão que abriu.
-export function Modal({ titulo, rotulo, aoFechar, children, largo }) {
+// sujo: há algo digitado e não salvo → Esc, toque fora e × perguntam antes de descartar (e fechar a página também avisa)
+export function Modal({ titulo, rotulo, aoFechar, children, largo, sujo = false }) {
   const ref = useRef(null);
   const idTitulo = useId();
-  const fechar = useRef(aoFechar);
-  fechar.current = aoFechar;
+  const sujoRef = useRef(sujo);
+  sujoRef.current = sujo;
+  const fechar = useRef(null);
+  fechar.current = aoFechar ? () => { if (sujoRef.current && !window.confirm(PERGUNTA_DESCARTAR)) return; aoFechar(); } : null;
+  useEffect(() => {
+    if (!sujo) return undefined;
+    const avisar = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
+    window.addEventListener('beforeunload', avisar);
+    return () => window.removeEventListener('beforeunload', avisar);
+  }, [sujo]);
   const eu = useRef({});
   useEffect(() => {
     const marca = eu.current;
@@ -655,16 +680,16 @@ export function Modal({ titulo, rotulo, aoFechar, children, largo }) {
     return () => { document.removeEventListener('keydown', esc); folhasAbertas.splice(folhasAbertas.indexOf(marca), 1); };
   }, []);
   // no celular/iPad não foca o primeiro campo (o teclado subia sozinho ao abrir o detalhe do atendimento)
-  useCamada(ref, { foco: (c) => (window.matchMedia?.('(pointer: coarse)').matches ? null : c?.querySelector(PRIMEIRO_CAMPO)), ehTopo: () => folhasAbertas[folhasAbertas.length - 1] === eu.current });
+  useCamada(ref, { foco: (c) => (ehToque() ? null : c?.querySelector(PRIMEIRO_CAMPO)), ehTopo: () => folhasAbertas[folhasAbertas.length - 1] === eu.current });
   return (
-    <div className="b-modal" onMouseDown={(e) => e.target === e.currentTarget && aoFechar?.()}>
+    <div className="b-modal" onMouseDown={(e) => e.target === e.currentTarget && fechar.current?.()}>
       <div className={`b-modal__caixa${largo ? ' b-modal__caixa--largo' : ''}`} ref={ref} role="dialog" aria-modal="true" aria-labelledby={idTitulo} tabIndex={-1} onKeyDown={(e) => prenderTab(e, ref.current)}>
         <header className="b-modal__topo">
           <div>
             <h2 className="b-modal__titulo" id={idTitulo}>{titulo}</h2>
             {rotulo && <p className="b-modal__contexto">{rotulo}</p>}
           </div>
-          {aoFechar && <button type="button" className="b-fechar" aria-label="Fechar" onClick={aoFechar}><span aria-hidden="true">×</span></button>}
+          {aoFechar && <button type="button" className="b-fechar" aria-label="Fechar" onClick={() => fechar.current?.()}><span aria-hidden="true">×</span></button>}
         </header>
         <div className="b-modal__corpo">{children}</div>
       </div>
@@ -786,7 +811,7 @@ export function BuscaAluno({ aoEscolher, autoFocus, placeholder = 'Buscar por no
   const lista = escolheu ? [] : achados;
   return (
     <div className="b-busca">
-      <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setEscolheu(false); }} placeholder={placeholder} autoFocus={autoFocus} aria-label="Buscar cadastro" />
+      <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setEscolheu(false); }} placeholder={placeholder} autoFocus={autoFocus && !ehToque()} aria-label="Buscar cadastro" autoComplete="off" spellCheck={false} />
       {buscando && <span className="b-busca__status" role="status">buscando…</span>}
       {lista.length > 0 && (
         <ul className="b-busca__lista">

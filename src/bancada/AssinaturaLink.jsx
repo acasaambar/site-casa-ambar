@@ -3,6 +3,7 @@ import { useBancada } from './sessao.jsx';
 import { Modal, Erro, Aviso, BotaoAcao, Secao, Tag, Vazio, useDados, dataBR, linkWhats, primeiro } from './ui.jsx';
 import { mascaraTelefone, soDigitos } from '../lib/util.js';
 import { IconeWhatsapp } from '../components/Marca.jsx';
+import { BotaoWhats, AvisoCopiado } from './Recibo.jsx';
 import './css/recibo.css';
 
 // Assinatura pelo link (dez/2026): quem contratou Yoga ou Pilates no balcão recebe no WhatsApp um link para assinar
@@ -136,15 +137,13 @@ function FolhaAssinatura({ a, pedido: inicial, aoFechar, aoMudar }) {
             <section className="rc-envio" aria-label="Enviar o link">
               <div className="rc-envio__linha">
                 <label className="b-campo rc-envio__campo"><span className="rotulo">WhatsApp</span>
-                  <input inputMode="tel" autoComplete="off" value={tel} placeholder="(85) 99999-9999" onChange={(e) => setTel(mascaraTelefone(e.target.value))} />
+                  <input type="tel" inputMode="tel" autoComplete="off" value={tel} placeholder="(85) 99999-9999" onChange={(e) => setTel(mascaraTelefone(e.target.value))} />
                 </label>
-                <a className={`botao botao--cheio com-icone${telOk ? '' : ' is-desligado'}`} href={telOk ? linkWhats(tel, pedido.textoWhats) : undefined}
-                  target="_blank" rel="noreferrer" aria-disabled={!telOk || undefined} onClick={(e) => { if (!telOk) e.preventDefault(); }}>
-                  <IconeWhatsapp tamanho={16} /> Enviar por WhatsApp
-                </a>
+                <BotaoWhats ok={telOk} href={telOk ? linkWhats(tel, pedido.textoWhats) : undefined} />
               </div>
               <div className="rc-envio__links">
                 <button type="button" className="botao botao--fantasma botao--p" onClick={copiar}>{copiado ? 'Link copiado' : 'Copiar link'}</button>
+                <AvisoCopiado copiado={copiado} />
                 <button type="button" className="botao botao--fantasma botao--p" onClick={aoFechar}>Fechar</button>
               </div>
             </section>

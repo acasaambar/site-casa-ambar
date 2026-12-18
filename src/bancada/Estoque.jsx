@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import './css/vendas.css';
 import { useLocation } from 'react-router-dom';
 import { useBancada, pode } from './sessao.jsx';
-import { useDados, Carregando, Esqueleto, Erro, Cabecalho, Kpi, Modal, BotaoAcao, Vazio, Tag, Aviso, real, dataBR, hora, numBR, baixarCSV, METODOS } from './ui.jsx';
+import { useDados, useMudou, ehToque, Carregando, Esqueleto, Erro, Cabecalho, Kpi, Modal, BotaoAcao, Vazio, Tag, Aviso, real, dataBR, hora, numBR, baixarCSV, METODOS } from './ui.jsx';
 
 const TIPOS = { entrada: 'Entrada (compra)', perda: 'Perda ou vencido', uso: 'Uso na cabine', ajuste: 'Contagem (ajustar o saldo)' };
 const FILTROS_ESTOQUE = [['todos', 'Todos'], ['revenda', 'Revenda'], ['insumos', 'Insumos'], ['falta', 'Em falta'], ['inativos', 'Desativados']];
@@ -59,7 +59,7 @@ export default function Estoque() {
         <div className="b-barra-busca"><input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar produto ou marca" aria-label="Buscar produto" /></div>
         <div className="b-filtros vn-chips" role="group" aria-label="Filtrar produtos">
           {FILTROS_ESTOQUE.map(([id, t]) => (
-            <button key={id} type="button" className={`b-chip${filtro === id ? ' b-chip--ativo' : ''}`} onClick={() => setFiltro(id)}>{t}{dados && contagem[id] > 0 && <span>{contagem[id]}</span>}</button>
+            <button key={id} type="button" aria-pressed={filtro === id} className={`b-chip${filtro === id ? ' b-chip--ativo' : ''}`} onClick={() => setFiltro(id)}>{t}{dados && contagem[id] > 0 && <span>{contagem[id]}</span>}</button>
           ))}
         </div>
       </div>
@@ -127,9 +127,10 @@ function EditarProduto({ p, categorias, aoFechar, aoSalvar }) {
     preco: p.preco ? String(p.preco).replace('.', ',') : '', custo: p.custo ? String(p.custo).replace('.', ',') : '', minimo: p.minimo || '', obs: p.obs || '',
     ativo: p.ativo !== false, estoqueInicial: '' });
   const [erro, setErro] = useState('');
+  const sujo = useMudou(f);
   const campo = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   return (
-    <Modal titulo={novo ? 'Novo produto' : p.nome} rotulo="Estoque" aoFechar={aoFechar}>
+    <Modal titulo={novo ? 'Novo produto' : p.nome} rotulo="Estoque" aoFechar={aoFechar} sujo={sujo}>
       <div className="b-form es-form">
         <label className="b-campo"><span className="rotulo">Nome</span><input {...campo('nome')} placeholder="Ex.: Protetor solar FPS 50" /></label>
         <div className="b-linha2 es-linha--cheia">
@@ -173,21 +174,26 @@ function Movimentar({ p, tipoInicial, admin, aoFechar, aoSalvar }) {
   const [erro, setErro] = useState('');
   const n = numBR(qtd);
   const novoSaldo = tipo === 'ajuste' ? n : tipo === 'entrada' ? p.estoque + n : p.estoque - n;
+  // baixa maior que o saldo deixaria o estoque negativo: pede para contar a prateleira
+  const negativo = qtd !== '' && novoSaldo < 0;
+  const sujo = useMudou({ tipo, qtd, custo, motivo, despesa, pago, forma });
   return (
-    <Modal titulo={p.nome} rotulo={`Saldo atual: ${qtdFmt(p.estoque)} ${p.unidade}`} aoFechar={aoFechar}>
+    <Modal titulo={p.nome} rotulo={`Saldo atual: ${qtdFmt(p.estoque)} ${p.unidade}`} aoFechar={aoFechar} sujo={sujo}>
       <div className="b-form es-form">
         <fieldset className="b-opcoes">
           <legend className="rotulo">O que aconteceu</legend>
           {Object.entries(TIPOS).map(([id, t]) => (
-            <label key={id} className={tipo === id ? 'ativo' : ''}><input type="radio" checked={tipo === id} onChange={() => setTipo(id)} /><span><strong>{t}</strong></span></label>
+            <label key={id} className={tipo === id ? 'ativo' : ''}><input type="radio" name="estoque-tipo" checked={tipo === id} onChange={() => setTipo(id)} /><span><strong>{t}</strong></span></label>
           ))}
         </fieldset>
         <div className="b-linha2">
           <label className="b-campo"><span className="rotulo">{tipo === 'ajuste' ? `Quanto tem na prateleira (${p.unidade})` : `Quantidade (${p.unidade})`}</span>
-            <input inputMode="decimal" value={qtd} onChange={(e) => setQtd(e.target.value.replace(/[^\d,.]/g, ''))} autoFocus /></label>
+            <input inputMode="decimal" value={qtd} onChange={(e) => setQtd(e.target.value.replace(/[^\d,.]/g, ''))} autoFocus={!ehToque()} /></label>
           {tipo === 'entrada' && <label className="b-campo"><span className="rotulo">Custo por {p.unidade} (R$)</span><input inputMode="decimal" value={custo} onChange={(e) => setCusto(e.target.value.replace(/[^\d,.]/g, ''))} /></label>}
         </div>
-        {qtd !== '' && <Aviso tom={novoSaldo < 0 ? 'alerta' : 'info'}>Saldo depois: <strong>{qtdFmt(novoSaldo)} {p.unidade}</strong> (agora {qtdFmt(p.estoque)})</Aviso>}
+        {qtd !== '' && (negativo
+          ? <Aviso tom="alerta" titulo="O saldo ficaria negativo">A baixa ({qtdFmt(n)} {p.unidade}) é maior que o saldo ({qtdFmt(p.estoque)}). Confira a quantidade ou use “Contar” para acertar o que tem na prateleira.</Aviso>
+          : <Aviso tom="info">Saldo depois: <strong>{qtdFmt(novoSaldo)} {p.unidade}</strong> (agora {qtdFmt(p.estoque)})</Aviso>)}
         <label className="b-campo"><span className="rotulo">Motivo ou fornecedor</span><input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Opcional" /></label>
         {tipo === 'entrada' && admin && numBR(custo) > 0 && (
           <>
@@ -201,7 +207,7 @@ function Movimentar({ p, tipoInicial, admin, aoFechar, aoSalvar }) {
           </>
         )}
         <Erro>{erro}</Erro>
-        <BotaoAcao className="botao botao--cheio" disabled={qtd === ''} acao={async () => {
+        <BotaoAcao className="botao botao--cheio" disabled={qtd === '' || negativo} acao={async () => {
           setErro('');
           try {
             aoSalvar(await chamar('movimentarEstoque', { produtoId: p.id, tipo, qtd: n, custo: numBR(custo), motivo, lancarDespesa: despesa, pago, forma, fornecedor: motivo }));

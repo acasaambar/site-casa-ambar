@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useBancada, pode } from './sessao.jsx';
-import { useDados, preCarregar, Alertas, MenuMais, segundaDe, useMaisADireita, CamposPagamento, PAGAMENTO_INICIAL, faltaPagamento, Carregando, Erro, Modal, BuscaAluno, BotaoAcao, Vazio, Tag, Ajuda, Aviso, Esqueleto, real, hora, hojeIso, linkWhats, primeiro, telFmt, dataBR, DIAS_LONGOS,
+import { useDados, preCarregar, Alertas, MenuMais, segundaDe, useMaisADireita, CamposPagamento, PAGAMENTO_INICIAL, faltaPagamento, faltaBandeira, useMudou, numBR, Carregando, Erro, Modal, BuscaAluno, BotaoAcao, Vazio, Tag, Ajuda, Aviso, Esqueleto, real, hora, hojeIso, linkWhats, primeiro, telFmt, dataBR, DIAS_LONGOS,
   MESES, diaSemana, plural, ehDela, somarDias } from './ui.jsx';
 import { mascaraTelefone, soDigitos } from '../lib/util.js';
 import { IconeWhatsapp } from '../components/Marca.jsx';
@@ -14,7 +14,7 @@ import { AulasDaPessoa, useGrade, resumoAulas } from './GradeAulas.jsx';
 import { TrocaProfissional, PedirSubstituicao } from './Trocas.jsx';
 import { lembrar } from './memoria.js';
 import { horariosLivres, segundosAgoraFortaleza } from './horariosLivres.js';
-import { COR_CATEGORIA, obsDaEquipe, prefixoDeReagendado, areasDaPessoa, AREA_CURTA, faixasLadoALado, conferirDia, resumoDoDia } from './agendaUtil.js';
+import { COR_CATEGORIA, obsDaEquipe, prefixoDeReagendado, areasDaPessoa, AREA_CURTA, faixasLadoALado, conferirDia, resumoDoDia, useCelular } from './agendaUtil.js';
 import { DiaLista, Pessoas } from './AgendaCelular.jsx';
 
 // Cor de cada área de cuidado (tons da marca): mora em agendaUtil.js (a lista do celular também usa)
@@ -53,7 +53,7 @@ import './css/agenda.css';
 // dados: { atendimentos, folgas, equipe } do dia (vêm da semana carregada pela Agenda; null enquanto carrega).
 // slot: lugar na barra da Agenda onde ficam os botões (agendar, bloquear, lista de espera…).
 // aplicar(atendimento): mostra na hora o que foi salvo e atualiza a semana por trás.
-export function AgendaServicos({ dia, dados, erro, recarregar, aplicar, slot, aoNaoVem, aulas = [], aoAbrirAula, abrirNovo, abrirEspera, celular = false, pessoa = '', aoEscolherPessoa }) {
+export function AgendaServicos({ dia, dados, erro, recarregar, aplicar, slot, aoNaoVem, aulas = [], aoAbrirAula, abrirNovo, abrirEspera, abrirAtendimento = '', aoAbrirAtendimento, celular = false, pessoa = '', aoEscolherPessoa }) {
   const { membro, chamar } = useBancada();
   const [erroAberto, setErroAberto] = useState('');
   const balcao = pode(membro, 'admin', 'recepcao');
@@ -87,6 +87,13 @@ export function AgendaServicos({ dia, dados, erro, recarregar, aplicar, slot, ao
 
   const lista = useMemo(() => dados?.atendimentos || [], [dados]);
   const folgas = useMemo(() => dados?.folgas || [], [dados]);
+  // outra tela pediu um atendimento (busca Ctrl+K): abre o detalhe dele assim que o dia chega
+  useEffect(() => {
+    if (!abrirAtendimento || !dados) return;
+    const a = lista.find((x) => x.id === abrirAtendimento);
+    if (a) setAberto(a);
+    aoAbrirAtendimento?.();
+  }, [abrirAtendimento, dados]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // colunas: quem atende serviços + professoras com aula no dia
   const colunas = useMemo(() => {
@@ -139,7 +146,7 @@ export function AgendaServicos({ dia, dados, erro, recarregar, aplicar, slot, ao
   const PX = ALT / SLOT;
   const altura = (FIM - INI) * PX;
   const y = (m) => (m - INI) * PX;
-  const minutoAgora = agora.getHours() * 60 + agora.getMinutes();
+  const minutoAgora = Math.floor(segundosAgoraFortaleza(agora) / 60); // hora de Fortaleza (não a do aparelho)
   const ehHoje = dia === hojeIso();
 
   // ---------- arrastar para remarcar (mouse: arrasta; toque: segura um instante e arrasta) ----------
@@ -393,7 +400,7 @@ export function AgendaServicos({ dia, dados, erro, recarregar, aplicar, slot, ao
                   style={c.areas.length > 1 ? { '--g2': `var(--area-${c.areas[c.areas.length - 1][0]})` } : undefined}>
                   <span className="ag-cab__av">
                     <span className="ag-cab__foto" aria-hidden="true">{iniciais(c.nome)}</span>
-                    {comAviso.has(c.nome) && <i className="ag-cab__aviso" title="Tem algo para conferir neste dia" aria-label="Tem algo para conferir">!</i>}
+                    {comAviso.has(c.nome) && <><i className="ag-cab__aviso" title="Tem algo para conferir neste dia" aria-hidden="true">!</i><span className="b-so-leitor">Tem algo para conferir</span></>}
                     {total > 0 && <span className="ag-cab__n" title={[nAtend ? plural(nAtend, 'atendimento', 'atendimentos') : '', nAulas ? plural(nAulas, 'aula', 'aulas') : ''].filter(Boolean).join(' · ')}>{total}</span>}
                   </span>
                   <span className="ag-cab__nome">
@@ -415,7 +422,7 @@ export function AgendaServicos({ dia, dados, erro, recarregar, aplicar, slot, ao
             </div>
 
             {mostradas.map((c) => (
-              <div key={c.nome} className={`ag-col${c.tipo === 'aula' ? ' ag-col--aula' : ''}`} style={{ height: altura }} aria-label={`Agenda de ${c.nome}`} data-nome={c.nome} data-tipo={c.tipo}>
+              <div key={c.nome} className={`ag-col${c.tipo === 'aula' ? ' ag-col--aula' : ''}`} style={{ height: altura }} role="group" aria-label={`Agenda de ${c.nome}`} data-nome={c.nome} data-tipo={c.tipo}>
                 {fora(c).map(([a, b]) => <div key={a} className="ag-fora" style={{ top: y(a), height: (b - a) * PX }} title="Fora do horário de atendimento" />)}
                 {c.tipo === 'servico' && balcao && Array.from({ length: (FIM - INI) / SLOT }, (_, i) => {
                   const m = INI + i * SLOT;
@@ -455,7 +462,7 @@ export function AgendaServicos({ dia, dados, erro, recarregar, aplicar, slot, ao
                     className={`ag-bloco s-bloco--${COR_CATEGORIA[a.categoria] || 'facial'} ag-bloco--${a.status}${podeMover(a) ? ' ag-bloco--movel' : ''}${arrasto?.a.id === a.id ? ' ag-bloco--saindo' : ''}${pedeRemarcar(a) ? ' ag-bloco--remarcar' : ''}${a.duracao < 30 ? ' ag-bloco--curto' : ''}${a.duracao >= 90 ? ' ag-bloco--longo' : ''}${estreito(`at:${a.id}`)}`}
                     style={{ top: y(min(a.hora)) + 2, height: Math.max(a.duracao * PX - 4, 30), ...lado(`at:${a.id}`) }} title={`${a.nome} · ${a.servico}`}>
                     <span className="ag-bloco__hora" title={`${hora(a.hora)}–${hora(fimDe(a))}`}>{a.duracao < 30 ? hora(a.hora) : `${hora(a.hora)}–${hora(fimDe(a))}`}{pedeRemarcar(a) ? ' · quer remarcar' : ''}</span>
-                    <strong>{a.alertas?.length > 0 && <i className="ag-bloco__alerta" title={a.alertas.join(' · ')} aria-label="Atenção: ver alertas">!</i>}{obsDaEquipe(a.obs) && <i className="ag-bloco__nota" title={obsDaEquipe(a.obs)} aria-label="Tem observação">✎</i>}{a.nome}</strong>
+                    <strong>{a.alertas?.length > 0 && <><i className="ag-bloco__alerta" title={a.alertas.join(' · ')} aria-hidden="true">!</i><span className="b-so-leitor">Atenção: ver alertas. </span></>}{obsDaEquipe(a.obs) && <><i className="ag-bloco__nota" title={obsDaEquipe(a.obs)} aria-hidden="true">✎</i><span className="b-so-leitor">Tem observação. </span></>}{a.nome}</strong>
                     {a.duracao >= 40 && <span className="ag-bloco__info">{a.servico}</span>}
                     {a.titular && a.duracao >= 60 && <span className="ag-bloco__info ag-bloco__troca">cobrindo {primeiro(a.titular)}</span>}
                     {a.status === 'atendido' && <i className="ag-bloco__sel ag-sel--atendido" title="Atendido" aria-hidden="true">✓</i>}
@@ -516,7 +523,7 @@ function ResumoDia({ lista, aulas, pessoas, agoraMin }) {
   const p = r.proximo;
   const estados = [r.confirmados ? `${r.confirmados} ${r.confirmados === 1 ? 'confirmado' : 'confirmados'}` : '', r.atendidos ? `${r.atendidos} ${r.atendidos === 1 ? 'atendido' : 'atendidos'}` : '', r.faltas ? plural(r.faltas, 'falta', 'faltas') : ''].filter(Boolean).join(' · ');
   return (
-    <div className="ag-resumo" aria-label="Resumo do dia">
+    <div className="ag-resumo" role="group" aria-label="Resumo do dia">
       <div className="ag-resumo__item ag-resumo__item--atend">
         <span className="ag-resumo__rot">Atendimentos</span>
         <strong>{r.atendimentos}</strong>
@@ -625,7 +632,7 @@ function NovaEspera({ catalogo, dia, aoFechar, aoSalvar }) {
           <>
             <div className="b-linha2">
               <label className="b-campo"><span className="rotulo">Nome e sobrenome</span><input value={sem.nome} onChange={(e) => setSem({ ...sem, nome: e.target.value })} /></label>
-              <label className="b-campo"><span className="rotulo">WhatsApp</span><input inputMode="numeric" value={sem.whatsapp} onChange={(e) => setSem({ ...sem, whatsapp: mascaraTelefone(e.target.value) })} /></label>
+              <label className="b-campo"><span className="rotulo">WhatsApp</span><input type="tel" inputMode="numeric" autoComplete="off" value={sem.whatsapp} onChange={(e) => setSem({ ...sem, whatsapp: mascaraTelefone(e.target.value) })} /></label>
             </div>
             <button type="button" className="botao botao--fantasma botao--p ag-solto" onClick={() => setSem(null)}>Buscar no cadastro</button>
           </>
@@ -757,7 +764,12 @@ export function NovoAtendimento({ inicial, catalogo, aoFechar, aoSalvar }) {
   const [cliente, setCliente] = useState(re ? { nome: re.nome, cpf: re.cpf, whatsapp: re.whatsapp } : inicial.cliente || null);
   const [semCadastro, setSemCadastro] = useState({ nome: '', whatsapp: '' });
   const [modoCliente, setModoCliente] = useState('busca');
-  const [pagamento, setPagamento] = useState(re ? re.pagamento : 'no_dia');
+  const [pagamento, setPagamentoEstado] = useState(re ? re.pagamento : 'no_dia');
+  // a pessoa já escolheu a forma? (então achar um pacote não troca a escolha dela sozinho)
+  const pagEscolhido = useRef(false);
+  const [trocouParaPacote, setTrocouParaPacote] = useState(false);
+  const setPagamento = (v) => { pagEscolhido.current = true; setTrocouParaPacote(false); setPagamentoEstado(v); };
+  const nomeRadio = useId();
   const [pg, setPg] = useState(PAGAMENTO_INICIAL);
   const [pacote, setPacote] = useState(null);
   const [obs, setObs] = useState(re ? String(re.obs || '').replace(/^(Reagendado de [^.]*\.\s*)+/, '') : '');
@@ -798,7 +810,14 @@ export function NovoAtendimento({ inicial, catalogo, aoFechar, aoSalvar }) {
     setPacote(null);
     if (!cliente?.cpf || !servicoId) return undefined;
     let vivo = true;
-    chamar('creditosServico', { cpf: cliente.cpf, servicoId, data }).then((r) => { if (vivo) { setPacote(r); if (r && !re) setPagamento('pacote'); } }).catch(() => {});
+    chamar('creditosServico', { cpf: cliente.cpf, servicoId, data }).then((r) => {
+      if (!vivo) return;
+      setPacote(r);
+      if (re) return;
+      if (r && !pagEscolhido.current) { setPagamentoEstado('pacote'); setTrocouParaPacote(true); }
+      // sem pacote (outra cliente ou outro dia): "Usar o pacote" some, então não fica marcado escondido
+      if (!r) { setPagamentoEstado((x) => (x === 'pacote' ? 'no_dia' : x)); setTrocouParaPacote(false); }
+    }).catch(() => {});
     return () => { vivo = false; };
   }, [cliente, servicoId, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -849,6 +868,7 @@ export function NovoAtendimento({ inicial, catalogo, aoFechar, aoSalvar }) {
   const combos = serv ? combosDe(serv.id) : [];
   const comboEscolhido = combos.find((p) => p.id === combo);
   const comboValido = !!comboEscolhido && !re && !pacote;
+  const sujo = useMudou({ servicoId, profissional, data, horaSel, cliente, semCadastro, pagamento, pg, obs, extras, combo, repetir });
   if (lote) {
     return (
       <Modal rotulo={`${cliente?.nome || semCadastro.nome} · ${dataBR(data)}`} titulo={`${plural(lote.criados.length, 'serviço marcado', 'serviços marcados')}${lote.falhas.length ? `, ${plural(lote.falhas.length, 'não coube', 'não couberam')}` : ''}`} aoFechar={() => aoSalvar(lote.criados[0])}>
@@ -879,9 +899,21 @@ export function NovoAtendimento({ inicial, catalogo, aoFechar, aoSalvar }) {
     );
   }
   const temCliente = cliente || (modoCliente === 'novo' && semCadastro.nome.trim().split(' ').length >= 2 && soDigitos(semCadastro.whatsapp).length >= 10);
+  // o que ainda falta para agendar (o botão fica desligado e a linha diz o quê)
+  const faltando = [
+    !serv && 'serviço',
+    !profissional && 'profissional',
+    !horaSel && 'horário',
+    !re && !temCliente && (modoCliente === 'novo' ? 'nome e sobrenome e WhatsApp do cliente' : 'cliente'),
+    pagamento === 'pago' && !re && faltaPagamento(pg) && (pg.formas ? 'valores das formas de pagamento' : pg.metodo === 'Vale-presente' ? 'código do vale-presente'
+      : pg.metodo === 'Permuta' ? 'com quem é a permuta' : faltaBandeira(pg.metodo, pg.bandeira) ? 'bandeira do cartão' : 'forma de pagamento'),
+    passado && data < limitePassado && 'dia de até 120 dias atrás',
+    extras.length > 0 && extras.some((x) => !x.servicoId || !x.profissional || !x.hora) && 'serviço, profissional e horário dos outros serviços',
+    extras.length > 0 && pagamento === 'pago' && pg.metodo === 'Vale-presente' && 'vale-presente só com um serviço (use a comanda)',
+  ].filter(Boolean);
 
   return (
-    <Modal rotulo={re ? `${re.servico} de ${primeiro(re.nome)}` : 'Estética e fisioterapia'} titulo={re ? 'Reagendar' : 'Agendar serviço'} aoFechar={aoFechar} largo>
+    <Modal rotulo={re ? `${re.servico} de ${primeiro(re.nome)}` : 'Estética e fisioterapia'} titulo={re ? 'Reagendar' : 'Agendar serviço'} aoFechar={aoFechar} largo sujo={sujo && !enviando}>
       <div className="b-form ag-form">
         <Passo n={1} titulo="Serviço">
           <label className="b-campo">
@@ -928,7 +960,8 @@ export function NovoAtendimento({ inicial, catalogo, aoFechar, aoSalvar }) {
           {serv && profissional && !passado && (
             <fieldset className="s-horarios">
               <legend className="rotulo">Horário livre · {horarios?.duracao || serv.duracao} min</legend>
-              {!horarios && <span className="b-suave">Procurando horários livres…</span>}
+              <span className="b-so-leitor" aria-live="polite">{!horarios ? 'Procurando horários livres' : plural(horarios.horarios.length, 'horário livre', 'horários livres')}</span>
+              {!horarios && <span className="b-suave" aria-hidden="true">Procurando horários livres…</span>}
               {horarios && horarios.horarios.length === 0 && <span className="b-suave">{horarios.motivo || 'Sem horário livre neste dia. Tente outro dia ou profissional.'}</span>}
               {horarios && horarios.horarios.length > 0 && (
                 <div className="s-horarios__grade">
@@ -993,7 +1026,7 @@ export function NovoAtendimento({ inicial, catalogo, aoFechar, aoSalvar }) {
               <>
                 <div className="b-linha2">
                   <label className="b-campo"><span className="rotulo">Nome e sobrenome</span><input value={semCadastro.nome} onChange={(e) => setSemCadastro({ ...semCadastro, nome: e.target.value })} /></label>
-                  <label className="b-campo"><span className="rotulo">WhatsApp</span><input inputMode="numeric" value={semCadastro.whatsapp} onChange={(e) => setSemCadastro({ ...semCadastro, whatsapp: mascaraTelefone(e.target.value) })} /></label>
+                  <label className="b-campo"><span className="rotulo">WhatsApp</span><input type="tel" inputMode="numeric" autoComplete="off" value={semCadastro.whatsapp} onChange={(e) => setSemCadastro({ ...semCadastro, whatsapp: mascaraTelefone(e.target.value) })} /></label>
                 </div>
                 <button type="button" className="botao botao--fantasma botao--p ag-solto" onClick={() => setModoCliente('busca')}>Buscar no cadastro</button>
               </>
@@ -1007,12 +1040,12 @@ export function NovoAtendimento({ inicial, catalogo, aoFechar, aoSalvar }) {
               <fieldset className="b-opcoes b-opcoes--linha s-leva">
                 <legend className="rotulo">O que vai levar</legend>
                 <label className={!combo ? 'ativo' : ''}>
-                  <input type="radio" checked={!combo} onChange={() => setCombo('')} />
+                  <input type="radio" name={`${nomeRadio}-leva`} checked={!combo} onChange={() => setCombo('')} />
                   <span><strong>Só a sessão</strong><small>{real(serv.preco)}</small></span>
                 </label>
                 {combos.map((p) => (
                   <label key={p.id} className={combo === p.id ? 'ativo' : ''}>
-                    <input type="radio" checked={combo === p.id} onChange={() => setCombo(p.id)} />
+                    <input type="radio" name={`${nomeRadio}-leva`} checked={combo === p.id} onChange={() => setCombo(p.id)} />
                     <span><strong>{p.nome ? `${p.nome} · ` : 'Combo · '}{plural(p.sessoes, 'sessão', 'sessões')}</strong>
                       <small>{real(p.preco)}{p.semJurosAte > 1 ? ` · até ${p.semJurosAte}x sem juros` : ''} · esta sessão sai do combo</small></span>
                   </label>
@@ -1023,23 +1056,24 @@ export function NovoAtendimento({ inicial, catalogo, aoFechar, aoSalvar }) {
               <legend className="ag-vh">Pagamento</legend>
               {pacote && (
                 <label className={pagamento === 'pacote' ? 'ativo' : ''}>
-                  <input type="radio" checked={pagamento === 'pacote'} onChange={() => setPagamento('pacote')} />
+                  <input type="radio" name={`${nomeRadio}-pag`} checked={pagamento === 'pacote'} onChange={() => setPagamento('pacote')} />
                   <span><strong>Usar o pacote</strong><small>{pacote.descricao} · {plural(pacote.restantes, 'sessão restante', 'sessões restantes')} (esta desconta 1) · até {dataBR(pacote.fim)}</small></span>
                 </label>
               )}
               <label className={pagamento === 'no_dia' ? 'ativo' : ''}>
-                <input type="radio" checked={pagamento === 'no_dia'} onChange={() => setPagamento('no_dia')} />
+                <input type="radio" name={`${nomeRadio}-pag`} checked={pagamento === 'no_dia'} onChange={() => setPagamento('no_dia')} />
                 <span><strong>{passado ? 'Ainda não pagou' : 'Paga no dia'}</strong><small>{passado ? 'fica a receber (na agenda ou na comanda)' : comboValido ? `na comanda, que já abre com o combo (${real(comboEscolhido.preco)})` : 'registra o pagamento ao marcar atendido'}</small></span>
               </label>
               <label className={pagamento === 'pago' ? 'ativo' : ''}>
-                <input type="radio" checked={pagamento === 'pago'} onChange={() => setPagamento('pago')} />
+                <input type="radio" name={`${nomeRadio}-pag`} checked={pagamento === 'pago'} onChange={() => setPagamento('pago')} />
                 <span><strong>Já pagou</strong><small>{passado ? `entra no caixa de ${dataBR(data)}` : 'registra agora'} · {real(comboValido ? comboEscolhido.preco : serv.preco)}{comboValido ? ' (combo)' : ''}</small></span>
               </label>
               <label className={pagamento === 'cortesia' ? 'ativo' : ''}>
-                <input type="radio" checked={pagamento === 'cortesia'} onChange={() => setPagamento('cortesia')} />
+                <input type="radio" name={`${nomeRadio}-pag`} checked={pagamento === 'cortesia'} onChange={() => setPagamento('cortesia')} />
                 <span><strong>Cortesia</strong><small>sem cobrança</small></span>
               </label>
             </fieldset>
+            {trocouParaPacote && pagamento === 'pacote' && <p className="b-suave ag-nota-pacote" role="status">Tem pacote deste serviço: "Usar o pacote" já ficou marcado.</p>}
             {pagamento === 'pago' && <CamposPagamento metodos={METODOS} p={pg} aoMudar={setPg} itemId={comboValido ? combo : servicoId} cpf={cliente?.cpf} data={data} parcelas semDividir={extras.length > 0} />}
             {extras.length > 0 && pagamento === 'pago' && (
               <Aviso tom="info" titulo={`Total ${real(serv.preco + extras.reduce((t, x) => t + (servicos.find((y) => y.id === x.servicoId)?.preco || 0), 0))} · ${plural(extras.length + 1, 'serviço', 'serviços')}`}>
@@ -1051,8 +1085,8 @@ export function NovoAtendimento({ inicial, catalogo, aoFechar, aoSalvar }) {
 
         <label className="b-campo"><span className="rotulo">Observação para quem vai atender</span><input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Opcional" /></label>
         <Erro>{erro}</Erro>
-        <button type="button" className="botao botao--cheio" disabled={enviando || !serv || !profissional || !horaSel || (!re && !temCliente) || (pagamento === 'pago' && !re && faltaPagamento(pg)) || (passado && data < limitePassado)
-          || (extras.length > 0 && (extras.some((x) => !x.servicoId || !x.profissional || !x.hora) || (pagamento === 'pago' && pg.metodo === 'Vale-presente')))} onClick={salvar}>
+        {!enviando && faltando.length > 0 && <p className="ag-falta" id={`${nomeRadio}-falta`}>Falta: {faltando.join(', ')}.</p>}
+        <button type="button" className="botao botao--cheio" disabled={enviando || faltando.length > 0} aria-describedby={faltando.length ? `${nomeRadio}-falta` : undefined} onClick={salvar}>
           {enviando ? 'Agendando…' : !horaSel ? 'Escolha o horário' : re ? `Mudar para ${dataBR(data)} às ${hora(horaSel)}` : passado ? `Lançar atendimento de ${dataBR(data)} às ${hora(horaSel)}`
             : extras.length ? `Agendar ${extras.length + 1} serviços em ${dataBR(data)}` : repetir.cadaDias ? `Agendar ${repetir.vezes} vezes a partir de ${dataBR(data)}` : `Agendar ${dataBR(data)} às ${hora(horaSel)}`}
         </button>
@@ -1248,7 +1282,7 @@ function DetalheAtendimento({ a, erroInicial = '', aoFechar, aoMudar, aoMudarRap
   const noDia = a.pagamento === 'no_dia' && balcao;
 
   return (
-    <Modal rotulo={a.categoria} titulo={a.servico} aoFechar={aoFechar}>
+    <Modal rotulo={a.categoria} titulo={a.servico} aoFechar={aoFechar} sujo={obs.trim() !== obsSalva.trim()}>
       <div className={`ag-det s-detalhe--${COR_CATEGORIA[a.categoria] || 'facial'}`}>
         <section className="ag-det__quando">
           <div className="ag-det__hora"><strong>{hora(a.hora)}</strong><span>–{hora(fimDe(a))}</span><Tag tom={st[1]}>{st[0]}</Tag></div>
@@ -1422,9 +1456,10 @@ function EditarServico({ s, categorias, produtos = [], profissionais = [], aoFec
   const [f, setF] = useState({ id: s.id || '', nome: s.nome || '', categoria: s.categoria, duracao: s.duracao || 60, preco: s.preco || '', descricao: s.descricao || '', semJurosAte: s.semJurosAte || 1, ativo: s.ativo !== false,
     comissao: s.comissao == null ? '' : String(s.comissao), consumo: s.consumo || [], retornoDias: s.retornoDias ? String(s.retornoDias) : '' });
   const [erro, setErro] = useState('');
+  const sujo = useMudou({ f, quem });
   const campo = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   return (
-    <Modal rotulo={f.categoria} titulo={s.id ? s.nome : 'Novo serviço'} aoFechar={aoFechar}>
+    <Modal rotulo={f.categoria} titulo={s.id ? s.nome : 'Novo serviço'} aoFechar={aoFechar} sujo={sujo}>
       <div className="b-form">
         <BlocoForm titulo="Serviço">
           <label className="b-campo"><span className="rotulo">Nome</span><input {...campo('nome')} /></label>
@@ -1459,7 +1494,7 @@ function EditarServico({ s, categorias, produtos = [], profissionais = [], aoFec
                 </select>
                 <input inputMode="decimal" value={String(c.qtd).replace('.', ',')} onChange={(e) => setF({ ...f, consumo: f.consumo.map((y, k) => (k === i ? { ...y, qtd: e.target.value.replace(/[^\d,.]/g, '') } : y)) })} aria-label="Quantidade" />
                 <span className="b-suave">{pr ? pr.unidade : ''}</span>
-                <button type="button" className="cm-item__tirar" aria-label="Tirar" onClick={() => setF({ ...f, consumo: f.consumo.filter((_, k) => k !== i) })}>×</button>
+                <button type="button" className="cm-item__tirar" aria-label={`Tirar ${pr?.nome || 'este produto'}`} onClick={() => setF({ ...f, consumo: f.consumo.filter((_, k) => k !== i) })}>×</button>
               </div>
             );
           })}
@@ -1485,8 +1520,8 @@ function EditarServico({ s, categorias, produtos = [], profissionais = [], aoFec
         <BotaoAcao className="botao botao--cheio" acao={async () => {
           setErro('');
           try {
-            aoSalvar(await chamar('salvarServico', { servico: { ...f, profissionais: ativas.length ? quem : undefined, preco: Number(String(f.preco).replace(',', '.')), duracao: Number(f.duracao), semJurosAte: Number(f.semJurosAte),
-              comissao: f.comissao === '' ? '' : Number(String(f.comissao).replace(',', '.')), retornoDias: Number(f.retornoDias) || '', consumo: f.consumo.map((c) => ({ produtoId: c.produtoId, qtd: Number(String(c.qtd).replace(',', '.')) })) } }));
+            aoSalvar(await chamar('salvarServico', { servico: { ...f, profissionais: ativas.length ? quem : undefined, preco: numBR(f.preco), duracao: Number(f.duracao), semJurosAte: Number(f.semJurosAte),
+              comissao: f.comissao === '' ? '' : numBR(f.comissao), retornoDias: Number(f.retornoDias) || '', consumo: f.consumo.map((c) => ({ produtoId: c.produtoId, qtd: Number(String(c.qtd).replace(',', '.')) })) } }));
           } catch (e) { setErro(e.message); }
         }}>Salvar serviço</BotaoAcao>
       </div>
@@ -1501,9 +1536,10 @@ function EditarPacote({ p, servicos, aoFechar, aoSalvar }) {
   const serv = servicos.find((s) => s.id === f.servicoId);
   const campo = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   const avulso = serv ? serv.preco * Number(f.sessoes || 0) : 0;
-  const preco = Number(String(f.preco).replace(',', '.'));
+  const preco = numBR(f.preco);
+  const sujo = useMudou(f);
   return (
-    <Modal rotulo={serv?.nome} titulo={p.id ? (p.nome || `Pacote de ${p.sessoes} sessões`) : 'Novo pacote ou combo'} aoFechar={aoFechar}>
+    <Modal rotulo={serv?.nome} titulo={p.id ? (p.nome || `Pacote de ${p.sessoes} sessões`) : 'Novo pacote ou combo'} aoFechar={aoFechar} sujo={sujo}>
       <div className="b-form">
         <BlocoForm titulo="Nome" ajuda="Aparece na comanda, na busca e na ficha do cliente. Cada agendamento deste serviço desconta uma sessão.">
           <label className="b-campo"><span className="rotulo">Nome do combo (opcional)</span>
@@ -1634,7 +1670,7 @@ export function Profissionais() {
                   {(p || (a && !a.daGrade?.length)) && (
                     <BotaoAcao className="botao botao--fantasma botao--p cg-perigo" confirmar={`Apagar o cadastro de ${nome}? O histórico (atendimentos passados, vendas e comissões) continua com o nome.`}
                       aria-label={`Apagar o cadastro de ${nome}`}
-                      acao={async () => { setErroW(''); try { setDados(await chamar('excluirProfissional', { nome })); recarregarAulas(); } catch (e) { setErroW(e.message); } }}>Apagar</BotaoAcao>
+                      acao={async () => { setErroW(''); setDados(await chamar('excluirProfissional', { nome })); recarregarAulas(); }}>Apagar</BotaoAcao>
                   )}
                 </div>
               </li>
@@ -1691,9 +1727,10 @@ function EditarProfissional({ p, aula, soAula, wellhubValor, categorias, servico
     return { ...x, servicos: m };
   });
   const mudar = (id, campo, v) => setF((x) => ({ ...x, servicos: { ...x.servicos, [id]: { ...x.servicos[id], [campo]: v } } }));
-  const num = (v) => Number(String(v).replace(',', '.')) || 0;
+  const num = (v) => numBR(v);
   const porArea = categorias.map((c) => [c, servicos.filter((s) => s.categoria === c && (s.ativo || f.servicos[s.id]))]).filter(([, l]) => l.length);
   const qtd = Object.keys(f.servicos).length;
+  const sujo = useMudou({ f, atende, daAula, au, mods });
 
   async function salvar() {
     setErro('');
@@ -1719,7 +1756,7 @@ function EditarProfissional({ p, aula, soAula, wellhubValor, categorias, servico
   }
 
   return (
-    <Modal rotulo="Profissional" titulo={p.nome || 'Cadastrar profissional'} aoFechar={aoFechar} largo>
+    <Modal rotulo="Profissional" titulo={p.nome || 'Cadastrar profissional'} aoFechar={aoFechar} largo sujo={sujo}>
       <div className="b-form">
         <BlocoForm titulo="Dados" ajuda={atende && daAula ? 'Na agenda, serviços e aulas ficam na mesma coluna, e a pessoa vê tudo com um só acesso.' : undefined}>
           <label className="b-campo"><span className="rotulo">Nome (como aparece na agenda)</span><input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></label>
@@ -1899,6 +1936,7 @@ export function AgendaSemana({ dia, semana, erro, aplicar, slot, aoAbrirDia, cel
     return [Math.floor(a / 60) * 60, Math.ceil(b / 60) * 60];
   }, [dados, aulasSem, pessoa]); // eslint-disable-line react-hooks/exhaustive-deps
   const alt = celular ? 34 : ALT; // celular: linhas mais baixas, a semana inteira cabe na tela
+  const muitoEstreita = useCelular(599); // menos de 600 px fora do modo celular: só 3 dias à vista
   const PX = alt / SLOT;
   const y = (m) => (m - INI) * PX;
   const altura = (FIM - INI) * PX;
@@ -1951,7 +1989,7 @@ export function AgendaSemana({ dia, semana, erro, aplicar, slot, aoAbrirDia, cel
         {!celular && <span className="b-meta ag-sem-barra__n"><span><strong>{totalSemana}</strong> {totalSemana === 1 ? 'atendimento' : 'atendimentos'}</span><span><strong>{aulas.length}</strong> {aulas.length === 1 ? 'aula' : 'aulas'}</span><span>na semana</span></span>}
       </div>
       {!pessoa ? <Vazio titulo="Ninguém para mostrar" forma="presenca">Cadastre a equipe em Catálogo → Profissionais.</Vazio> : (
-        <div className={`ag ag--semana${celular ? ' ag--mini' : ''}`} ref={quadroSem} style={{ '--visiveis': celular ? 7 : typeof window !== 'undefined' && window.innerWidth < 600 ? 3 : 7 }}>
+        <div className={`ag ag--semana${celular ? ' ag--mini' : ''}`} ref={quadroSem} style={{ '--visiveis': celular ? 7 : muitoEstreita ? 3 : 7 }}>
           <div className="ag-grade" style={{ '--n': 7, '--alt': `${alt}px` }}>
             <div className="ag-canto" aria-hidden="true" />
             {dias.map((d) => {
@@ -2002,7 +2040,7 @@ export function AgendaSemana({ dia, semana, erro, aplicar, slot, aoAbrirDia, cel
                     <button key={a.id} type="button" onClick={() => aoAbrirDia(d)} className={`ag-bloco s-bloco--${COR_CATEGORIA[a.categoria] || 'facial'} ag-bloco--${a.status}${a.duracao < 30 ? ' ag-bloco--curto' : ''}`}
                       style={{ top: y(min(a.hora)) + 2, height: Math.max(a.duracao * PX - 4, 30) }} title={`${a.nome} · ${a.servico}`}>
                       <span className="ag-bloco__hora">{hora(a.hora)}</span>
-                      <strong>{a.alertas?.length > 0 && <i className="ag-bloco__alerta" aria-label="Atenção">!</i>}{a.nome}</strong>
+                      <strong>{a.alertas?.length > 0 && <><i className="ag-bloco__alerta" aria-hidden="true">!</i><span className="b-so-leitor">Atenção. </span></>}{a.nome}</strong>
                       {a.duracao >= 40 && <span className="ag-bloco__info">{a.servico}</span>}
                       {a.status === 'atendido' && <i className="ag-bloco__sel ag-sel--atendido" title="Atendido" aria-hidden="true">✓</i>}
                       {a.status === 'confirmado' && <i className="ag-bloco__sel ag-sel--confirmado" title="Confirmado" aria-hidden="true">✓</i>}

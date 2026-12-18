@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useBancada } from './sessao.jsx';
-import { Carregando, Erro, real, dataBR, dataCurta, mesTexto, plural } from './ui.jsx';
+import { Carregando, Erro, useCamada, prenderTab, real, dataBR, dataCurta, mesTexto, plural } from './ui.jsx';
 import { Logo } from '../components/Marca.jsx';
 
 const pct = (n) => `${String(n).replace('.', ',')}%`;
@@ -57,6 +57,9 @@ export default function RelatorioProfissional({ mes, profissional, aoFechar }) {
   const { chamar } = useBancada();
   const [d, setD] = useState(null);
   const [erro, setErro] = useState('');
+  // camada por cima da tela: foco no "Voltar" ao abrir, Tab preso, rolagem do fundo travada e foco devolvido ao fechar
+  const ref = useRef(null);
+  useCamada(ref, { foco: (c) => c?.querySelector('.rel-barra button') });
   useEffect(() => {
     let vivo = true;
     chamar('relatorioProfissional', { mes, profissional }).then((r) => vivo && setD(r)).catch((e) => vivo && setErro(e.message));
@@ -70,7 +73,7 @@ export default function RelatorioProfissional({ mes, profissional, aoFechar }) {
   const temAulas = r && (r.aulasYoga > 0 || r.alunosPilates > 0);
   const aPagarAgora = r ? Math.round((r.aPagar + r.anterioresAPagar) * 100) / 100 : 0;
   return createPortal(
-    <div className="rel-tela" role="dialog" aria-modal="true" aria-label={`Relatório de ${profissional || 'comissões'}`}>
+    <div className="rel-tela" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Relatório de ${profissional || 'comissões'}`} onKeyDown={(e) => prenderTab(e, ref.current)}>
       <div className="rel-barra">
         <button type="button" className="botao botao--linha botao--p" onClick={aoFechar}>← Voltar</button>
         <span className="rel-barra__txt">Pré-visualização · {d ? 'pronto para imprimir' : 'montando…'}</span>

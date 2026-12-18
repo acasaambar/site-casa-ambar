@@ -66,6 +66,7 @@ export function BarrasH({ itens, formato = (v) => v, max: maxFixo, vazio = 'Sem 
           </div>
         );
       })}
+      {todos.length > lista.length && <p className="g-mais b-suave">Mostrando {lista.length} de {todos.length}</p>}
       {el}
     </div>
   );
@@ -97,7 +98,8 @@ function useLargura(ref) {
 }
 
 // Colunas ao longo do tempo: serie = [{ chave, valor }]
-export function Colunas({ serie, rotuloX = (k) => k, formato = (v) => v, altura = 220, dicaExtra, legenda }) {
+// rotulo: o que está plotado (vai no resumo para leitor de tela, junto da tabela escondida com cada valor)
+export function Colunas({ serie, rotuloX = (k) => k, formato = (v) => v, altura = 220, dicaExtra, legenda, rotulo }) {
   const [ativo, setAtivo] = useState(null);
   const { caixa, mostrar, esconder, el } = useDica(() => setAtivo(null));
   const L = useLargura(caixa);
@@ -114,9 +116,15 @@ export function Colunas({ serie, rotuloX = (k) => k, formato = (v) => v, altura 
   for (let v = 0; v <= topo + 0.001; v += passo) ticks.push(v);
   const cada = Math.ceil(dados.length / Math.max(3, Math.floor(L / 70))); // rótulos do eixo X sem encavalar
   const iMax = dados.findIndex((d) => d.valor === max && max > 0);
+  const nome = rotulo || legenda || 'Gráfico de colunas';
+  const resumo = `${nome}: ${dados.length} ${dados.length === 1 ? 'período' : 'períodos'}${iMax >= 0 ? `, maior em ${rotuloX(dados[iMax].chave, true)} (${formato(dados[iMax].valor)})` : ', sem valores'}. Valores na tabela a seguir.`;
   return (
     <div className="g-colunas" ref={caixa} onMouseLeave={esconder}>
-      <svg viewBox={`0 0 ${L} ${A}`} width={L} height={A} role="img" aria-label="Gráfico de colunas">
+      <table className="b-so-leitor">
+        <caption>{nome}</caption>
+        <tbody>{dados.map((d) => <tr key={d.chave}><th scope="row">{rotuloX(d.chave, true)}</th><td>{formato(d.valor)}{dicaExtra ? dicaExtra(d) : ''}</td></tr>)}</tbody>
+      </table>
+      <svg viewBox={`0 0 ${L} ${A}`} width={L} height={A} role="img" aria-label={resumo}>
         <defs>
           <linearGradient id={`${idGrad}s`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#8B9566" /><stop offset="1" stopColor="#6F784D" /></linearGradient>
           <linearGradient id={`${idGrad}d`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#A5502A" /><stop offset="1" stopColor="#7E3717" /></linearGradient>

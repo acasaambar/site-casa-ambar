@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import RelatorioProfissional from './RelatorioProfissional.jsx';
 import { useBancada } from './sessao.jsx';
-import { useDados, Erro, Cabecalho, Modal, BotaoAcao, Vazio, Tag, Kpi, Abas, Aviso, Secao, Ajuda, Esqueleto, SeletorMes, real, realCurto, kpiReal, dataBR, dataCurta, hojeIso, numBR, baixarCSV,
+import { useDados, useMudou, Erro, Cabecalho, Modal, BotaoAcao, Vazio, Tag, Kpi, Abas, Aviso, Secao, Ajuda, Esqueleto, SeletorMes, real, realCurto, kpiReal, dataBR, dataCurta, hojeIso, numBR, baixarCSV,
   METODOS, MESES, mesTexto, plural } from './ui.jsx';
 import { BarrasH } from './Graficos.jsx';
 import { Ic, KpiG, BotaoCsv, CartaoG, VazioG, DiaChip } from './GestaoPecas.jsx';
@@ -33,14 +33,16 @@ export default function Financeiro() {
 
 // ---------- visão do mês ----------
 function Mes({ mes, irPara }) {
-  const { dados: f, erro, carregando } = useDados('financeiro', { mes });
-  if (carregando && !f) return <Esqueleto linhas={6} altura={26} />;
-  if (!f) return <Erro>{erro}</Erro>;
+  const { dados, erro, atual } = useDados('financeiro', { mes });
+  // ao trocar de mês, nunca mostra os números do mês anterior com o nome do novo
+  const f = atual ? dados : null;
+  if (!f) return erro ? <Erro>{erro}</Erro> : <Esqueleto linhas={6} altura={26} />;
   const varia = f.entradasAnterior > 0 ? Math.round(((f.entradas - f.entradasAnterior) / f.entradasAnterior) * 1000) / 10 : null;
   const hoje = hojeIso();
   const totalACair = (f.aCair || []).reduce((t, x) => t + x.valor, 0);
   return (
     <>
+      <Erro>{erro}</Erro>
       <section className="gs-kpis gs-kpis--hero" aria-label="Resumo do mês">
         <KpiG icone="entra" rotulo="Entradas" valor={kpiReal(f.entradas)}
           etiqueta={varia == null ? null : `${varia >= 0 ? '▲' : '▼'} ${String(Math.abs(varia)).replace('.', ',')}%`} etiquetaTom={varia == null ? undefined : varia >= 0 ? 'ok' : 'alerta'}
@@ -59,7 +61,7 @@ function Mes({ mes, irPara }) {
 
       <CartaoG titulo="O mês dia a dia" ajuda="Para cima, o que entrou. Para baixo, o que saiu. Toque ou passe o mouse num dia para ver os valores."
         csv={() => baixarCSV(`fluxo-${mes}`, [['chave', 'Dia'], [(s) => String(s.entradas).replace('.', ','), 'Entradas'], [(s) => String(s.saidas).replace('.', ','), 'Saídas']], f.serie)}>
-        <Fluxo serie={f.serie} />
+        <Fluxo serie={f.serie} mes={mes} />
       </CartaoG>
 
       <div className="gs-duas">
@@ -120,7 +122,7 @@ function Mes({ mes, irPara }) {
 const compactoR = (v) => (v >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : Math.round(v).toLocaleString('pt-BR'));
 
 // gráfico espelhado: entradas para cima (oliva), saídas para baixo (terracota)
-function Fluxo({ serie }) {
+function Fluxo({ serie, mes }) {
   const caixa = useRef(null);
   const [L, setL] = useState(700);
   const [dica, setDica] = useState(null);
@@ -145,9 +147,22 @@ function Fluxo({ serie }) {
   const barra = Math.max(3, Math.min(16, larg - 3));
   const hoje = hojeIso();
   const iHoje = serie.findIndex((s) => s.chave === hoje);
+  // alternativa em texto para quem usa leitor de tela (o gráfico em si só mostra os valores com mouse ou toque)
+  const totalE = serie.reduce((t, s) => t + s.entradas, 0);
+  const totalS = serie.reduce((t, s) => t + s.saidas, 0);
+  const pico = serie.reduce((m, s) => (s.entradas > (m?.entradas || 0) ? s : m), null);
+  const resumo = `Entradas e saídas por dia${mes ? ` em ${mesTexto(mes)}` : ''}: entrou ${real(totalE)}, saiu ${real(totalS)}${pico ? `; maior entrada em ${dataCurta(pico.chave)} (${real(pico.entradas)})` : ''}.`;
+  const comValor = serie.filter((s) => s.entradas || s.saidas);
   return (
     <div className="fluxo" ref={caixa} onMouseLeave={() => setDica(null)}>
-      <svg viewBox={`0 0 ${L} ${A}`} width={L} height={A} role="img" aria-label="Entradas e saídas por dia">
+      {comValor.length > 0 && (
+        <table className="b-so-leitor">
+          <caption>Valores de cada dia com movimento</caption>
+          <thead><tr><th scope="col">Dia</th><th scope="col">Entrou</th><th scope="col">Saiu</th></tr></thead>
+          <tbody>{comValor.map((s) => <tr key={s.chave}><th scope="row">{dataCurta(s.chave)}</th><td>{real(s.entradas)}</td><td>{real(s.saidas)}</td></tr>)}</tbody>
+        </table>
+      )}
+      <svg viewBox={`0 0 ${L} ${A}`} width={L} height={A} role="img" aria-label={resumo}>
         <line x1={esq} x2={L - 6} y1={meio - util} y2={meio - util} className="g-grade" />
         <line x1={esq} x2={L - 6} y1={meio + util} y2={meio + util} className="g-grade" />
         <text x={esq - 8} y={meio - util + 4} textAnchor="end" className="g-eixo">{compactoR(max)}</text>
@@ -183,21 +198,13 @@ function Fluxo({ serie }) {
 }
 
 // ---------- despesas ----------
-function Despesas({ mes }) {
-  const { chamar } = useBancada();
-  const { dados, erro, carregando, setDados } = useDados('despesas', { mes });
-  const [editar, setEditar] = useState(null);
-  const [erroA, setErroA] = useState('');
-  if (carregando && !dados) return <Esqueleto linhas={6} altura={26} />;
-  if (!dados) return <Erro>{erro}</Erro>;
-  const aPagar = dados.lista.filter((x) => x.status === 'a_pagar');
-  const pagas = dados.lista.filter((x) => x.status === 'pago');
-  const somaAPagar = aPagar.reduce((t, x) => t + x.valor, 0);
-  const acao = async (nome, d) => { setErroA(''); try { setDados(await chamar(nome, { ...d, mes })); } catch (e) { setErroA(e.message); } };
-  const Linha = ({ x }) => (
-    <li className={`gs-desp gs-desp--${x.status}${x.status === 'a_pagar' && x.data < hojeIso() ? ' gs-desp--atrasada' : ''}`}>
+// uma despesa na lista (o erro do "Paguei" aparece ao lado do botão, pelo BotaoAcao)
+function LinhaDespesa({ x, aoEditar, aoPagar }) {
+  const atrasada = x.status === 'a_pagar' && x.data < hojeIso();
+  return (
+    <li className={`gs-desp gs-desp--${x.status}${atrasada ? ' gs-desp--atrasada' : ''}`}>
       <DiaChip dia={diaDe(x.data)} mes={mesAbrev(x.data)} tom={x.status === 'a_pagar' ? 'terracota' : undefined} />
-      <button type="button" className="gs-desp__nome" onClick={() => setEditar(x)}>
+      <button type="button" className="gs-desp__nome" onClick={() => aoEditar(x)}>
         <strong><span className="b-so-leitor">Editar </span>{x.descricao}</strong>
         <span className="b-meta">
           <span>{x.categoria}</span>
@@ -209,11 +216,23 @@ function Despesas({ mes }) {
       <strong className="gs-desp__valor">{real(x.valor)}</strong>
       <span className="gs-desp__acao">
         {x.status === 'a_pagar' ? (
-          <BotaoAcao className="botao botao--linha botao--p" acao={() => acao('pagarDespesa', { id: x.id })}>{x.data < hojeIso() ? 'Paguei (atrasada)' : 'Paguei'}</BotaoAcao>
+          <BotaoAcao className="botao botao--linha botao--p" acao={() => aoPagar(x)}>{atrasada ? 'Paguei (atrasada)' : 'Paguei'}<span className="b-so-leitor">: {x.descricao}</span></BotaoAcao>
         ) : <Tag tom="ok">paga {x.pagoEm ? dataCurta(x.pagoEm) : ''}</Tag>}
       </span>
     </li>
   );
+}
+
+function Despesas({ mes }) {
+  const { chamar } = useBancada();
+  const { dados: dadosT, erro, atual, setDados } = useDados('despesas', { mes });
+  const [editar, setEditar] = useState(null);
+  const dados = atual ? dadosT : null;
+  if (!dados) return erro ? <Erro>{erro}</Erro> : <Esqueleto linhas={6} altura={26} />;
+  const aPagar = dados.lista.filter((x) => x.status === 'a_pagar');
+  const pagas = dados.lista.filter((x) => x.status === 'pago');
+  const somaAPagar = aPagar.reduce((t, x) => t + x.valor, 0);
+  const pagar = async (x) => setDados(await chamar('pagarDespesa', { id: x.id, mes }));
   return (
     <>
       <div className="gs-acoes">
@@ -227,10 +246,10 @@ function Despesas({ mes }) {
         <KpiG compacto icone="check" tom={dados.pago > 0 ? 'ok' : undefined} rotulo="Já pagas" valor={real(dados.pago)} detalhe={plural(pagas.length, 'conta', 'contas')} />
         <KpiG compacto icone="relogio" tom={somaAPagar > 0 ? 'aviso' : undefined} rotulo="A pagar" valor={real(somaAPagar)} detalhe={plural(aPagar.length, 'conta', 'contas')} />
       </section>
-      <Erro>{erroA}</Erro>
+      <Erro>{erro}</Erro>
       {dados.atrasadas.length > 0 && (
         <Secao titulo="Atrasadas de meses anteriores" acoes={<Tag tom="alerta">{plural(dados.atrasadas.length, 'conta', 'contas')}</Tag>}>
-          <ul className="gs-lista gs-lista--alerta">{dados.atrasadas.map((x) => <Linha key={x.id} x={x} />)}</ul>
+          <ul className="gs-lista gs-lista--alerta">{dados.atrasadas.map((x) => <LinhaDespesa key={x.id} x={x} aoEditar={setEditar} aoPagar={pagar} />)}</ul>
         </Secao>
       )}
       {dados.lista.length === 0 && (
@@ -240,12 +259,12 @@ function Despesas({ mes }) {
       )}
       {aPagar.length > 0 && (
         <Secao titulo="A pagar" acoes={<span className="gs-secao-total"><Tag tom="aviso">{plural(aPagar.length, 'conta', 'contas')}</Tag><strong>{real(somaAPagar)}</strong></span>}>
-          <ul className="gs-lista">{aPagar.map((x) => <Linha key={x.id} x={x} />)}</ul>
+          <ul className="gs-lista">{aPagar.map((x) => <LinhaDespesa key={x.id} x={x} aoEditar={setEditar} aoPagar={pagar} />)}</ul>
         </Secao>
       )}
       {pagas.length > 0 && (
         <Secao titulo="Pagas" acoes={<span className="gs-secao-total"><Tag tom="ok">{plural(pagas.length, 'conta', 'contas')}</Tag><strong>{real(dados.pago)}</strong></span>}>
-          <ul className="gs-lista">{pagas.map((x) => <Linha key={x.id} x={x} />)}</ul>
+          <ul className="gs-lista">{pagas.map((x) => <LinhaDespesa key={x.id} x={x} aoEditar={setEditar} aoPagar={pagar} />)}</ul>
         </Secao>
       )}
       {editar && <EditarDespesa x={editar} categorias={dados.categorias} aoFechar={() => setEditar(null)} aoSalvar={(d) => { setDados(d); setEditar(null); }} mes={mes} />}
@@ -258,9 +277,10 @@ function EditarDespesa({ x, categorias, aoFechar, aoSalvar, mes }) {
   const [f, setF] = useState({ id: x.id, data: x.data, descricao: x.descricao || '', categoria: x.categoria, valor: x.valor ? String(x.valor).replace('.', ',') : '',
     forma: x.forma || 'Pix', status: x.status || 'pago', recorrente: !!x.recorrente, fornecedor: x.fornecedor || '', obs: x.obs || '' });
   const [erro, setErro] = useState('');
+  const sujo = useMudou(f);
   const campo = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
   return (
-    <Modal titulo={x.id ? x.descricao : 'Nova despesa'} rotulo={x.ref === 'comissao' ? 'Pagamento de comissões' : 'Despesa'} aoFechar={aoFechar}>
+    <Modal titulo={x.id ? x.descricao : 'Nova despesa'} rotulo={x.ref === 'comissao' ? 'Pagamento de comissões' : 'Despesa'} aoFechar={aoFechar} sujo={sujo}>
       <div className="b-form">
         <label className="b-campo"><span className="rotulo">Descrição</span><input {...campo('descricao')} placeholder="Ex.: Conta de luz" /></label>
         <div className="b-linha2">
@@ -273,8 +293,8 @@ function EditarDespesa({ x, categorias, aoFechar, aoSalvar, mes }) {
         </div>
         <fieldset className="b-opcoes b-opcoes--linha">
           <legend className="rotulo">Situação</legend>
-          <label className={f.status === 'pago' ? 'ativo' : ''}><input type="radio" checked={f.status === 'pago'} onChange={() => setF({ ...f, status: 'pago' })} /><span><strong>Já paga</strong></span></label>
-          <label className={f.status === 'a_pagar' ? 'ativo' : ''}><input type="radio" checked={f.status === 'a_pagar'} onChange={() => setF({ ...f, status: 'a_pagar' })} /><span><strong>A pagar</strong></span></label>
+          <label className={f.status === 'pago' ? 'ativo' : ''}><input type="radio" name="despesa-situacao" checked={f.status === 'pago'} onChange={() => setF({ ...f, status: 'pago' })} /><span><strong>Já paga</strong></span></label>
+          <label className={f.status === 'a_pagar' ? 'ativo' : ''}><input type="radio" name="despesa-situacao" checked={f.status === 'a_pagar'} onChange={() => setF({ ...f, status: 'a_pagar' })} /><span><strong>A pagar</strong></span></label>
         </fieldset>
         <label className="b-campo"><span className="rotulo">Fornecedor</span><input {...campo('fornecedor')} placeholder="Opcional" /></label>
         <label className="b-campo"><span className="rotulo">Observação</span><input {...campo('obs')} placeholder="Opcional" /></label>
@@ -316,14 +336,18 @@ function Segmentos({ rotulo, valor, aoMudar, itens }) {
 
 function Comissoes({ mes }) {
   const { chamar } = useBancada();
-  const { dados, erro, carregando, setDados } = useDados('comissoes', { mes });
-  const [sel, setSel] = useState({});
+  const { dados: dadosT, erro, atual, setDados } = useDados('comissoes', { mes });
+  // ao trocar de mês, a lista do mês anterior some (antes dava para pagar a lista velha com o mês novo)
+  const dados = atual ? dadosT : null;
+  // marcadas para pagar valem só para o mês em que foram marcadas
+  const [selMes, setSelMes] = useState({ mes, sel: {} });
+  const sel = selMes.mes === mes ? selMes.sel : {};
+  const setSel = (x) => setSelMes({ mes, sel: x });
   const [forma, setForma] = useState('Pix');
   const [prof, setProf] = useState('');
   const [situacao, setSituacao] = useState('todas');
   const [tipo, setTipo] = useState('todos');
   const [busca, setBusca] = useState('');
-  const [erroA, setErroA] = useState('');
   const [relatorio, setRelatorio] = useState(null);
   const todas = dados?.lista || [];
   // cada filtro conta o que sobra com os outros dois já aplicados
@@ -334,8 +358,7 @@ function Comissoes({ mes }) {
   const q = semAcentoJs(busca.trim());
   const lista = useMemo(() => todas.filter((c) => passa(c, { prof, situacao, tipo, busca: q })), [todas, prof, situacao, tipo, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const contar = (f) => todas.filter((c) => passa(c, { prof, situacao, tipo, busca: q, ...f })).length;
-  if (carregando && !dados) return <Esqueleto linhas={6} altura={26} />;
-  if (!dados) return <Erro>{erro}</Erro>;
+  if (!dados) return erro ? <Erro>{erro}</Erro> : <Esqueleto linhas={6} altura={26} />;
   const inicioMes = `${mes}-01`;
   const aPagarLista = lista.filter((c) => c.status === 'a_pagar');
   const escolhidas = lista.filter((c) => sel[c.id] && c.status === 'a_pagar');
@@ -343,6 +366,8 @@ function Comissoes({ mes }) {
   const marcarTodas = (sim) => setSel(Object.fromEntries(aPagarLista.map((c) => [c.id, sim])));
   const soma = (xs) => xs.reduce((s, c) => s + c.valor, 0);
   const totalSel = soma(escolhidas);
+  const quemRecebe = [...new Set(escolhidas.map((c) => c.profissional))];
+  const confirmarPagamento = `Registrar pagamento de ${real(totalSel)} para ${quemRecebe.length === 1 ? quemRecebe[0] : plural(quemRecebe.length, 'pessoa', 'pessoas')} (${forma})?`;
   const totalLista = soma(lista);
   const totalAPagar = soma(aPagarLista);
   const totalPago = totalLista - totalAPagar;
@@ -358,7 +383,7 @@ function Comissoes({ mes }) {
   ], lista);
   return (
     <div className="k-comissoes">
-      {semRegra.length > 0 && <Aviso tom="aviso" titulo="Sem porcentagem de comissão" acao={<Link to="/bancada/grade" className="botao botao--linha botao--p">Definir</Link>}>{semRegra.map((p) => p.nome).join(', ')}. Defina em Catálogo → Profissionais.</Aviso>}
+      {semRegra.length > 0 && <Aviso tom="aviso" titulo="Sem porcentagem de comissão" acao={<Link to="/bancada/grade" state={{ aba: 'profissionais' }} className="botao botao--linha botao--p">Definir</Link>}>{semRegra.map((p) => p.nome).join(', ')}. Defina em Catálogo → Profissionais.</Aviso>}
 
       {dados.porProfissional.length > 0 && (
         <section className="k-equipe" aria-label="Comissões por pessoa">
@@ -414,7 +439,7 @@ function Comissoes({ mes }) {
       </section>
 
       {relatorio && <RelatorioProfissional mes={mes} profissional={relatorio} aoFechar={() => setRelatorio(null)} />}
-      <Erro>{erroA}</Erro>
+      <Erro>{erro}</Erro>
 
       {todas.length === 0 && <Vazio titulo="Nenhuma comissão neste mês" forma="presenca">Cada atendimento marcado como atendido e cada aula dada geram a comissão (valores em Catálogo).</Vazio>}
       {todas.length > 0 && (
@@ -473,9 +498,10 @@ function Comissoes({ mes }) {
           <span><strong>{real(totalSel)}</strong> · {plural(escolhidas.length, 'comissão selecionada', 'comissões selecionadas')}</span>
           <select value={forma} onChange={(e) => setForma(e.target.value)} aria-label="Forma de pagamento">{METODOS.map((m) => <option key={m}>{m}</option>)}</select>
           <button type="button" className="botao botao--linha botao--p" onClick={() => setSel({})}>Desmarcar</button>
-          <BotaoAcao className="botao botao--cheio botao--p" acao={async () => {
-            setErroA('');
-            try { setDados(await chamar('pagarComissoes', { ids: escolhidas.map((c) => c.id), forma, mes })); setSel({}); } catch (e) { setErroA(e.message); }
+          {/* o erro aparece aqui, ao lado do botão (BotaoAcao) */}
+          <BotaoAcao className="botao botao--cheio botao--p" confirmar={confirmarPagamento} acao={async () => {
+            setDados(await chamar('pagarComissoes', { ids: escolhidas.map((c) => c.id), forma, mes }));
+            setSel({});
           }}>Registrar pagamento</BotaoAcao>
         </div>
       )}
@@ -515,8 +541,8 @@ function Caixas() {
               <thead><tr><th>Dia</th><th className="num">Esperado</th><th className="num">Contado</th><th>Situação</th><th>Fechado por</th><th aria-hidden="true" /></tr></thead>
               <tbody>
                 {lista.map((c) => (
-                  <tr key={c.data} onClick={() => abrir(c.data)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && abrir(c.data)}>
-                    <td data-rotulo="Dia"><span className="gs-dia-linha"><DiaChip dia={diaDe(c.data)} mes={mesAbrev(c.data)} /><span className="gs-dia-linha__texto">{dataBR(c.data)}</span></span></td>
+                  <tr key={c.data} className="gs-caixa-linha">
+                    <td data-rotulo="Dia"><button type="button" className="gs-dia-linha gs-caixa-abrir" onClick={() => abrir(c.data)}><DiaChip dia={diaDe(c.data)} mes={mesAbrev(c.data)} /><span className="gs-dia-linha__texto"><span className="b-so-leitor">Abrir o caixa de </span>{dataBR(c.data)}</span></button></td>
                     <td data-rotulo="Esperado" className="num">{real(c.esperado)}</td>
                     <td data-rotulo="Contado" className="num">{c.contado == null ? '—' : real(c.contado)}</td>
                     <td data-rotulo="Situação">{c.diferenca == null ? <Tag tom="aviso">não fechado</Tag> : Math.abs(c.diferenca) < 0.01 ? <Tag tom="ok">bateu</Tag> : <Tag tom="alerta">{c.diferenca > 0 ? 'sobrou' : 'faltou'} {real(Math.abs(c.diferenca))}</Tag>}</td>

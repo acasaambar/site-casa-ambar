@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useBancada, pode } from './sessao.jsx';
-import { useDados, Esqueleto, Erro, Cabecalho, Abas, Modal, BotaoAcao, Vazio, Tag, Secao, real, dataBR, dataCurta, hora, hojeIso, somarDias, linkWhats, primeiro, plural, MESES, DIAS_LONGOS } from './ui.jsx';
+import { useDados, Esqueleto, Erro, Cabecalho, Abas, Modal, BotaoAcao, Vazio, Tag, Secao, Aviso, numBR, real, dataBR, dataCurta, hora, hojeIso, somarDias, linkWhats, primeiro, plural, MESES, DIAS_LONGOS } from './ui.jsx';
 import { IconeWhatsapp } from '../components/Marca.jsx';
 import { CatalogoServicos, Profissionais } from './Servicos.jsx';
 import { GradeSemanal } from './GradeAulas.jsx';
@@ -33,11 +33,26 @@ export default function Grade() {
 const diaDaSemana = (iso) => new Date(`${iso}T12:00:00`).getDay();
 const diaMes = (iso) => (/^\d{4}-\d{2}-\d{2}/.test(String(iso)) ? { dia: String(iso).slice(8, 10), mes: MESES[Number(String(iso).slice(5, 7)) - 1] } : { dia: '·', mes: '' });
 
+// quem precisa ser avisado do último bloqueio fica guardado na aba (fechar a folha sem querer não perde a lista);
+// prefixo ambar_mem| = apagado ao sair da bancada (tem nome e WhatsApp)
+const CHAVE_AVISOS = 'ambar_mem|avisos-bloqueio';
+const lerAvisos = () => { try { return JSON.parse(sessionStorage.getItem(CHAVE_AVISOS)) || null; } catch { return null; } };
+const guardarAvisos = (v) => { try { if (v) sessionStorage.setItem(CHAVE_AVISOS, JSON.stringify(v)); else sessionStorage.removeItem(CHAVE_AVISOS); } catch { /* sem armazenamento */ } };
+
 function Bloqueios() {
   const { chamar } = useBancada();
   const { dados, erro, carregando, recarregar } = useDados('bloqueios', {});
   const [f, setF] = useState({ data: hojeIso(), modalidade: '', hora: '', motivo: '', repetir: false, ate: '' });
-  const [afetados, setAfetados] = useState(null);
+  // { lista, data, motivo, avisados: [índices] } · aberto = folha à vista
+  const [avisos, setAvisosEstado] = useState(lerAvisos);
+  const [aberto, setAberto] = useState(false);
+  const setAvisos = (v) => { setAvisosEstado(v); guardarAvisos(v && v.lista.length ? v : null); };
+  const afetados = avisos?.lista || [];
+  const faltam = afetados.filter((_, i) => !avisos?.avisados?.includes(i)).length;
+  const fecharAvisos = () => {
+    if (faltam > 0 && !window.confirm(`Você já avisou todo mundo? ${faltam === 1 ? 'Falta 1 cliente' : `Faltam ${faltam} clientes`} sem o toque em Avisar. A lista continua em "Avisar clientes" até você dispensar.`)) return;
+    setAberto(false);
+  };
   const [erroForm, setErroForm] = useState('');
   // repetir toda semana: as datas que serão bloqueadas (no máximo 26 semanas)
   const datasRepetidas = [];
@@ -47,6 +62,13 @@ function Bloqueios() {
     <div className="b-duas b-duas--larga cg-duas">
       <section className="b-cartao">
         <Secao titulo="Bloquear dia ou aula" ajuda="A aula some da agenda do site e da bancada nesse dia. Quem já tinha reservado é cancelado e aparece aqui para você avisar. Para a aula continuar, mas só a recepção marcar, use Ajustes → Site → Reservas pelo site.">
+          {avisos && afetados.length > 0 && !aberto && (
+            <Aviso tom="aviso" titulo={`Último bloqueio: ${faltam ? `${plural(faltam, 'cliente', 'clientes')} para avisar` : 'todos avisados'}`}
+              acao={<>
+                <button type="button" className="botao botao--linha botao--p" onClick={() => setAberto(true)}>Avisar clientes</button>
+                <button type="button" className="botao botao--fantasma botao--p" onClick={() => { if (faltam === 0 || window.confirm('Dispensar a lista? Ela não volta depois.')) setAvisos(null); }}>Dispensar</button>
+              </>} />
+          )}
           <div className="b-form">
             <div className="b-linha2">
               <label className="b-campo"><span className="rotulo">Data</span><input type="date" value={f.data} min={hojeIso()} onChange={(e) => setF({ ...f, data: e.target.value || hojeIso() })} /></label>
@@ -55,7 +77,7 @@ function Bloqueios() {
             </div>
             <div className="b-linha2">
               <label className="b-campo"><span className="rotulo">Horário (opcional)</span><input type="time" value={f.hora} onChange={(e) => setF({ ...f, hora: e.target.value })} /></label>
-              <label className="b-campo"><span className="rotulo">Motivo</span><input value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} placeholder="Ex.: feriado" /></label>
+              <label className="b-campo"><span className="rotulo">Motivo</span><input value={f.motivo} maxLength={80} onChange={(e) => setF({ ...f, motivo: e.target.value })} placeholder="Ex.: feriado" /></label>
             </div>
             <Interruptor checked={f.repetir} onChange={(e) => setF({ ...f, repetir: e.target.checked, ate: e.target.checked ? f.ate || somarDias(f.data, 28) : '' })}
               detalhe={`Ex.: toda ${DIAS_LONGOS[diaDaSemana(f.data)].toLowerCase()} até uma data`}>Repetir toda semana</Interruptor>
@@ -70,7 +92,8 @@ function Bloqueios() {
               setErroForm('');
               try {
                 const r = await chamar('bloquear', { data: f.data, modalidade: f.modalidade, hora: f.hora, motivo: f.motivo, ate: f.repetir ? f.ate : '' });
-                setAfetados(r.afetados); recarregar();
+                setAvisos({ lista: r.afetados || [], data: f.data, motivo: f.motivo, avisados: [] });
+                setAberto(true); recarregar();
               } catch (e) { setErroForm(e.message); }
             }}>{qtdSemanas > 1 ? `Bloquear ${plural(qtdSemanas, 'dia', 'dias')}` : 'Bloquear'}</BotaoAcao>
           </div>
@@ -100,19 +123,27 @@ function Bloqueios() {
           )}
         </Secao>
       </section>
-      {afetados && (
-        <Modal rotulo="Bloqueio feito" titulo={afetados.length ? `Avise ${plural(afetados.length, 'cliente', 'clientes')}` : 'Nenhuma reserva afetada'} aoFechar={() => setAfetados(null)}>
+      {avisos && aberto && (
+        <Modal rotulo="Bloqueio feito" titulo={afetados.length ? `Avise ${plural(afetados.length, 'cliente', 'clientes')}` : 'Nenhuma reserva afetada'} aoFechar={fecharAvisos}>
           {afetados.length === 0 ? <p>Ninguém tinha reservado nesse período.</p> : (
-            <ul className="cg-lista">
-              {afetados.map((a, i) => (
-                <li key={i} className="cg-linha">
-                  <div className="cg-linha__corpo"><strong className="cg-linha__titulo">{a.nome}</strong><span className="b-suave">{a.aula}{a.data ? ` · ${dataCurta(a.data)}` : ''}</span></div>
-                  {a.whatsapp && <a className="botao botao--linha botao--p com-icone" target="_blank" rel="noreferrer"
-                    href={linkWhats(a.whatsapp, `Olá, ${primeiro(a.nome)}! A aula de ${a.aula} do dia ${dataBR(a.data || f.data)} na Casa Âmbar foi cancelada${f.motivo ? ' (' + f.motivo + ')' : ''}. Sua aula não foi descontada. Quer remarcar?`)}>
-                    <IconeWhatsapp tamanho={14} /> Avisar</a>}
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="cg-lista">
+                {afetados.map((a, i) => (
+                  <li key={i} className="cg-linha">
+                    <div className="cg-linha__corpo"><strong className="cg-linha__titulo">{a.nome}</strong><span className="b-suave">{a.aula}{a.data ? ` · ${dataCurta(a.data)}` : ''}</span></div>
+                    {avisos.avisados?.includes(i) && <Tag tom="ok">avisado</Tag>}
+                    {a.whatsapp && <a className="botao botao--linha botao--p com-icone" target="_blank" rel="noreferrer"
+                      onClick={() => setAvisos({ ...avisos, avisados: [...new Set([...(avisos.avisados || []), i])] })}
+                      href={linkWhats(a.whatsapp, `Olá, ${primeiro(a.nome)}! A aula de ${a.aula} do dia ${dataBR(a.data || avisos.data)} na Casa Âmbar foi cancelada${avisos.motivo ? ' (' + avisos.motivo + ')' : ''}. Sua aula não foi descontada. Quer remarcar?`)}>
+                      <IconeWhatsapp tamanho={14} /> Avisar<span className="b-so-leitor"> {a.nome}</span></a>}
+                  </li>
+                ))}
+              </ul>
+              <div className="b-botoes">
+                <button type="button" className="botao botao--cheio" onClick={fecharAvisos}>Pronto</button>
+                <button type="button" className="botao botao--fantasma" onClick={() => { if (faltam === 0 || window.confirm('Dispensar a lista? Ela não volta depois.')) { setAvisos(null); setAberto(false); } }}>Dispensar a lista</button>
+              </div>
+            </>
           )}
         </Modal>
       )}
@@ -183,7 +214,7 @@ function EditarPlano({ p, aoFechar, aoSalvar }) {
             <label className="b-campo"><span className="rotulo">Tipo</span><select {...campo('tipo')}><option value="avulsa">Aula avulsa</option><option value="mensal">Mensal</option><option value="trimestral">Trimestral</option></select></label>
           </div>
           <label className="b-campo"><span className="rotulo">Nome que aparece no site</span><input {...campo('nome')} placeholder={`${f.modalidade} · 2x na semana`} /></label>
-          {novo && <label className="b-campo"><span className="rotulo">Código interno</span><input {...campo('id')} placeholder={`${f.modalidade.toLowerCase()}-${f.tipo}-2x`} /></label>}
+          {novo && <label className="b-campo"><span className="rotulo">Código interno</span><input {...campo('id')} spellCheck={false} autoComplete="off" autoCapitalize="none" placeholder={`${f.modalidade.toLowerCase()}-${f.tipo}-2x`} /></label>}
           <label className="b-campo"><span className="rotulo">Descrição curta</span><input {...campo('descricao')} /></label>
         </BlocoForm>
         <BlocoForm titulo="Valor e regras">
@@ -201,7 +232,7 @@ function EditarPlano({ p, aoFechar, aoSalvar }) {
         <BotaoAcao className="botao botao--cheio" acao={async () => {
           setErro('');
           try {
-            await chamar('salvarPlano', { plano: { ...f, id: f.id || `${f.modalidade}-${f.tipo}-${f.tipo === 'avulsa' ? f.aulasTotal : f.aulasSemana + 'x'}`, preco: Number(String(f.preco).replace(',', '.')), aulasSemana: Number(f.aulasSemana), aulasTotal: Number(f.aulasTotal), validadeDias: Number(f.validadeDias), semJurosAte: Number(f.semJurosAte) } });
+            await chamar('salvarPlano', { plano: { ...f, id: f.id || `${f.modalidade}-${f.tipo}-${f.tipo === 'avulsa' ? f.aulasTotal : f.aulasSemana + 'x'}`, preco: numBR(f.preco), aulasSemana: Number(f.aulasSemana), aulasTotal: Number(f.aulasTotal), validadeDias: Number(f.validadeDias), semJurosAte: Number(f.semJurosAte) } });
             aoSalvar();
           } catch (e) { setErro(e.message); }
         }}>Salvar plano</BotaoAcao>
