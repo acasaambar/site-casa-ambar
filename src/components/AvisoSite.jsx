@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 
 // Faixa de aviso no topo do site (Ajustes → Site → "Aviso no topo do site").
@@ -30,13 +30,35 @@ export default function AvisoSite() {
     return () => { vivo = false; };
   }, []);
 
-  if (!aviso || fechado === aviso.texto) return null;
+  const ref = useRef(null);
+  const visivel = !!aviso && fechado !== aviso.texto;
+  // No início do site o topo é fixo (transparente, por cima da foto): sem isto a faixa ficava por cima da logo e do
+  // "Reservar aula". O topo desce a altura da faixa e sobe junto quando a faixa sai da tela ao rolar.
+  useEffect(() => {
+    const raiz = document.documentElement;
+    const el = ref.current;
+    if (!visivel || !el) { raiz.style.removeProperty('--aviso-desloca'); return undefined; }
+    const medir = () => raiz.style.setProperty('--aviso-desloca', `${Math.max(0, el.offsetHeight - window.scrollY)}px`);
+    medir();
+    window.addEventListener('scroll', medir, { passive: true });
+    window.addEventListener('resize', medir);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(medir) : null;
+    ro?.observe(el);
+    return () => {
+      window.removeEventListener('scroll', medir);
+      window.removeEventListener('resize', medir);
+      ro?.disconnect();
+      raiz.style.removeProperty('--aviso-desloca');
+    };
+  }, [visivel]);
+
+  if (!visivel) return null;
   const fechar = () => {
     setFechado(aviso.texto);
     try { sessionStorage.setItem(FECHADO, aviso.texto); } catch { /* sem armazenamento */ }
   };
   return (
-    <div className="aviso-site" role="status">
+    <div className="aviso-site" role="status" ref={ref}>
       <p className="aviso-site__texto">{aviso.texto}</p>
       <button type="button" className="aviso-site__fechar" onClick={fechar} aria-label="Fechar aviso">×</button>
     </div>

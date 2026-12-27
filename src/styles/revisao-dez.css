@@ -121,3 +121,6 @@ a, button, label, summary, [role='tab'], [role='button'] { -webkit-tap-highlight
 /* confirmação de check-in/cancelamento em Minhas reservas */
 .aviso--ok { background: #EEF0E2; color: #3C4628; margin-bottom: 16px; }
 .end-site .dica-campo:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* faixa de aviso (Ajustes → Site) por cima do topo fixo do início: o topo desce a altura da faixa (AvisoSite.jsx) */
+.topo--transparente { top: var(--aviso-desloca, 0px); }
